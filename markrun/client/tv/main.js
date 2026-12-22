@@ -1198,6 +1198,12 @@ function raceScreen(st) {
     tok.timers.push(setTimeout(() => roarEl.querySelector('.roar-h')?.remove(), T(2600))); // then the runners have the screen to themselves
   }
   roarHandler = (taps) => { roarTaps = { ...taps }; if (roarState === 'open' && Math.random() < 0.25) audio.play('tick'); };
+  // the halfway market opens on the very moment the leader reaches halfway (the planner keeps gags clear of it); only a
+  // call still on the screen can hold it back
+  function tryMarket(v, b = v.broadcastTime ?? NaN) {
+    if (marketState !== 'due' || S?.calls?.open || callState.shownKey || hjs.some((x) => b >= x.tel - 1 && b < x.beat + 1.5)) return false;
+    log({ type: 'market' }); runMarket(v); return true;
+  }
   function liveShow(v) {
     const b = v?.broadcastTime;
     if (!Number.isFinite(b) || !S || marketState === 'waiting') return;
@@ -1217,7 +1223,7 @@ function raceScreen(st) {
         tok.timers.push(setTimeout(() => { if (Object.keys(S?.calls?.log?.find((q) => q.id === x.h.id)?.won || {}).length) audio.play('kaching'); }, 350));
       }
     }
-    if (marketState === 'due' && !S.calls?.open && !callState.shownKey && !hjs.some((x) => b >= x.tel - 1 && b < x.beat + 1.5)) { log({ type: 'market' }); runMarket(v); return; }
+    if (tryMarket(v, b)) return;
     if (roarState === 'idle' && b >= firstFinB - ROAR_LEAD_S && b < firstFinB - 1) openRoar();
     if (roarState === 'open' && b >= firstFinB && !roarEl.dataset.sent) { roarEl.dataset.sent = '1'; send({ t: 'roarClose', roundId: round.roundId }); }
     drawCall(); drawRoar();
@@ -1323,7 +1329,7 @@ function raceScreen(st) {
         case 'lead_change': audio.play('whoosh'); audio.play('crowd', { dur: 2, peak: 0.18 }); break;
         case 'breakaway': audio.play('crowd', { dur: 2.5, peak: 0.2 }); break;
         case 'lap':
-          if (marketState === 'idle' && S?.marketAvailable) marketState = 'due'; else audio.play('bell'); // (liveShow opens the market once no call is on screen)
+          if (marketState === 'idle' && S?.marketAvailable) { marketState = 'due'; tryMarket(v); } else audio.play('bell'); // (liveShow opens the market once no call is on screen)
           break;
         case 'final_stretch': audio.play('crowd', { dur: 6, peak: 0.4 }); if (S?.settings?.music !== false) audio.startMusic('final'); break;
         case 'finish': finished++; if (finished === 1) { audio.stopMusic(0.6); audio.play('fanfare'); audio.play('crowd', { dur: 6, peak: 0.45 }); } break;

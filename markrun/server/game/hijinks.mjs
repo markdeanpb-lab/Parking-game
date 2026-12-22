@@ -181,7 +181,9 @@ export function planHijinks({ racePlan, runners = [], facts = {}, backedBy = {},
   const honest = (c) => { const d = seenChange(c); return c.type === 'none' ? d === 0 : c.type === 'lose' ? d > 0 : d < 0; };
   // "does the last man lose a place?" is not a question
   const trivial = (c) => { const pl = rankAt(PR, Math.max(1, c.tel)).indexOf(c.who) + 1, k = HIJINK_KINDS[c.kind].cause; return k === 'surge' ? pl === 1 : pl === PR.length; };
-  const pool = C.filter((c) => (!only.length || only.includes(c.kind)) && c.tel > 50 && c.at > 0 && (c.until < tRoar || c.finale) && (c.finale || (honest(c) && !(c.type === 'none' && c.kind !== 'hill_rope' && trivial(c)))));
+  // the halfway market stops the show at 2,500 m: no gag may be in progress there, or the prices would be out of date
+  const tHalf = Math.min(...PR.map((r) => timeAtDistance(r.progress, 2500)));
+  const pool = C.filter((c) => !(c.tel < tHalf + 16 && c.until > tHalf - 12) && (!only.length || only.includes(c.kind)) && c.tel > 50 && c.at > 0 && (c.until < tRoar || c.finale) && (c.finale || (honest(c) && !(c.type === 'none' && c.kind !== 'hill_rope' && trivial(c)))));
   { const f = pool.filter((c) => c.finale).at(-1); if (f) out.push(f); } // THE moment goes in first
   while (out.length < max) {
     let best = null, bestS = -1e9;

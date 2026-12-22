@@ -26,6 +26,8 @@ test('the highlights clock: same race, monotone clock, quiet stretches jumped, t
   for (let i = 1; i < m.length; i++) assert.ok(m[i][0] > m[i - 1][0] && m[i][1] > m[i - 1][1], 'monotone');
   assert.ok(np.timeMap.durationS <= RULES.maxDurationS + 10, `broadcast ${np.timeMap.durationS} s`);
   assert.ok(np.timeMap.cuts.length >= 2, 'quiet stretches are cut');
+  const tHalf = Math.min(...plan.runners.map((r) => timeAtDistance(r.progress, 2500)));
+  for (const h of hj) assert.ok(h.raceS.telegraph > tHalf + 10 || h.raceS.until < tHalf - 10, `${h.id} is clear of the halfway market`);
   const half = Math.min(...plan.runners.map((r) => timeAtDistance(r.progress, 2500)));
   assert.ok(!np.timeMap.cuts.some((c) => half > c.t0 - 1 && half < c.t1 + 1), 'halfway (the market) is always on air');
   // from 4500 m to the last finisher nothing is cut, and it runs at the plan's original finale pace
