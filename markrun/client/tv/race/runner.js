@@ -29,6 +29,14 @@ function drawFace(g, w, h, skin, face, expr) {
   g.fillStyle = 'rgba(255,90,90,0.28)';
   for (const s of [-1, 1]) { g.beginPath(); g.ellipse(cx + s * ex * 1.75, mouthY - h * 0.03, w * 0.022, h * 0.03, 0, 0, 7); g.fill(); }
   const eye = (x, kind) => {
+    if (kind === 'pop') { // eyes on stalks: huge whites, pinprick pupils
+      g.fillStyle = '#fff'; g.strokeStyle = ink; g.lineWidth = 7; g.beginPath(); g.ellipse(x, eyeY - h * 0.02, w * 0.043, h * 0.135, 0, 0, 7); g.fill(); g.stroke();
+      g.fillStyle = ink; g.beginPath(); g.arc(x, eyeY, w * 0.0095, 0, 7); g.fill(); return;
+    }
+    if (kind === 'spiral') {
+      g.fillStyle = '#fff'; g.strokeStyle = ink; g.lineWidth = 6; g.beginPath(); g.ellipse(x, eyeY, w * 0.036, h * 0.085, 0, 0, 7); g.fill(); g.stroke();
+      g.lineWidth = 5; g.beginPath(); for (let i = 0; i <= 40; i++) { const a = i * 0.36, q = (i / 40) * w * 0.026; g.lineTo(x + Math.cos(a) * q, eyeY + Math.sin(a) * q); } g.stroke(); return;
+    }
     if (kind === 'heart') {
       g.fillStyle = '#ff2d6f'; g.strokeStyle = ink; g.lineWidth = 5;
       g.beginPath(); const s = w * 0.03; g.moveTo(x, eyeY + s * 1.1); g.bezierCurveTo(x - s * 2.2, eyeY - s * 0.2, x - s * 0.9, eyeY - s * 1.9, x, eyeY - s * 0.6);
@@ -55,13 +63,16 @@ function drawFace(g, w, h, skin, face, expr) {
   if (expr === 'happy') eyeKind = 'happy';
   if (expr === 'love') eyeKind = 'heart';
   if (expr === 'dead') eyeKind = 'x';
+  if (expr === 'shock') eyeKind = 'pop';
+  if (expr === 'dizzy') eyeKind = 'spiral';
+  if (expr === 'smug') eyeKind = 'half';
   if (expr === 'effort' && face !== 'goofy') eyeKind = 'open';
   for (const s of [-1, 1]) eye(cx + s * ex, eyeKind);
   // brows
   g.strokeStyle = ink; g.lineWidth = 10; g.lineCap = 'round';
   const browTilt = expr === 'effort' || face === 'determined' || face === 'gritted' ? 0.35 : expr === 'sad' || face === 'worried' ? -0.35 : face === 'smug' || face === 'cheeky' ? 0.15 : face === 'wide-eyed' ? -0.2 : 0;
   for (const s of [-1, 1]) {
-    const x = cx + s * ex, y = eyeY - h * 0.13, d = w * 0.026;
+    const x = cx + s * ex, y = eyeY - h * (expr === 'shock' ? 0.21 : 0.13), d = w * 0.026;
     const xi = x - s * d, xo = x + s * d; // inner end is towards the face centre
     g.beginPath(); g.moveTo(xo, y - browTilt * 18); g.lineTo(xi, y + browTilt * 18); g.stroke();
   }
@@ -73,6 +84,14 @@ function drawFace(g, w, h, skin, face, expr) {
     g.beginPath(); g.moveTo(mx - w * 0.04, mouthY - h * 0.02); g.quadraticCurveTo(mx, mouthY + h * 0.12, mx + w * 0.04, mouthY - h * 0.02); g.closePath(); g.fill(); g.stroke();
     g.fillStyle = '#fff'; g.fillRect(mx - w * 0.03, mouthY - h * 0.018, w * 0.06, h * 0.03);
     g.fillStyle = '#ff7d8f'; g.beginPath(); g.ellipse(mx, mouthY + h * 0.06, w * 0.015, h * 0.02, 0, 0, 7); g.fill();
+  } else if (m === 'shock') { // a proper scream
+    g.beginPath(); g.ellipse(mx, mouthY + h * 0.07, w * 0.036, h * 0.105, 0, 0, 7); g.fill(); g.stroke();
+    g.fillStyle = '#ff7d8f'; g.beginPath(); g.ellipse(mx, mouthY + h * 0.13, w * 0.022, h * 0.035, 0, 0, 7); g.fill();
+  } else if (m === 'smug') {
+    g.beginPath(); g.moveTo(mx - w * 0.035, mouthY + h * 0.005); g.quadraticCurveTo(mx + w * 0.01, mouthY + h * 0.06, mx + w * 0.045, mouthY - h * 0.035); g.stroke();
+  } else if (m === 'dizzy') {
+    g.beginPath(); g.moveTo(mx - w * 0.04, mouthY + h * 0.03); for (let i = 0; i <= 8; i++) g.lineTo(mx - w * 0.04 + i * w * 0.01, mouthY + h * 0.03 + Math.sin(i * 1.6) * h * 0.02); g.stroke();
+    g.fillStyle = '#ff7d8f'; g.beginPath(); g.ellipse(mx + w * 0.02, mouthY + h * 0.075, w * 0.014, h * 0.04, 0.2, 0, 7); g.fill(); g.stroke();
   } else if (m === 'effort') {
     g.fillStyle = '#fff'; g.beginPath(); roundRect(g, mx - w * 0.035, mouthY - h * 0.03, w * 0.07, h * 0.065, 10); g.fill(); g.stroke();
     g.lineWidth = 4; g.beginPath(); g.moveTo(mx - w * 0.035, mouthY); g.lineTo(mx + w * 0.035, mouthY); for (let i = -2; i <= 2; i++) { g.moveTo(mx + i * w * 0.012, mouthY - h * 0.03); g.lineTo(mx + i * w * 0.012, mouthY + h * 0.035); } g.stroke();
@@ -428,7 +447,7 @@ export function createRunner(info, opts = {}) {
   const names = ['hipLx', 'hipRx', 'kneeL', 'kneeR', 'ankL', 'ankR', 'shLx', 'shRx', 'shLz', 'shRz', 'elL', 'elR', 'twist', 'lean', 'bob', 'roll', 'headY', 'headX', 'bodyX', 'bodyY', 'bodyZ', 'hipSpread'];
   for (const n of names) J[n] = 0;
   const target = {};
-  let state = 'idle', variant = null, stateT = 0;
+  let state = 'idle', variant = null, stateT = 0, held = null; // held: a gag's face, kept over the running one
 
   function set(s, v = null) { if (s !== state || v !== variant) { state = s; variant = v; stateT = 0; } }
 
@@ -528,11 +547,11 @@ export function createRunner(info, opts = {}) {
     if (head.userData.tail) head.userData.tail.rotation.x = 0.6 + Math.sin(st.phase * 2) * 0.3;
     if (head.userData.cape) head.userData.cape.rotation.x = 0.25 + Math.min(1.0, (p.speed ?? 0) * 0.14) + Math.sin(t * 8) * 0.08;
     for (const f of costume.swing) f(t, st.phase, p.speed ?? 0);
-    if (p.expr) expr = p.expr;
+    if (held) expr = held; else if (p.expr) expr = p.expr;
     setExpr(expr);
     if (pop.visible) { pop.position.y = topY + 0.45 + Math.sin(t * 6) * 0.08; const sc = 0.9 + Math.sin(t * 9) * 0.05; pop.scale.set(sc, sc, sc); }
   }
 
   function dispose() { setCostume([]); for (const d of disposables) d.dispose?.(); pop.material.dispose(); }
-  return { id: info.id, info, root, update, set, setPop, setExpr, setProp, setCostume, dispose, height: topY, hipH, get popping() { return pop.visible; }, get state() { return state; }, get variant() { return variant; } };
+  return { id: info.id, info, root, update, set, setPop, setExpr, hold(e) { held = e || null; if (held) setExpr(held); }, setProp, setCostume, dispose, height: topY, hipH, get popping() { return pop.visible; }, get state() { return state; }, get variant() { return variant; } };
 }

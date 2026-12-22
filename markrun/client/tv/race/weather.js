@@ -3,7 +3,7 @@
 // leaves (autumn), rain + puddles + umbrellas (rain), flapping bunting + blown leaves (wind), fog.
 // Cheap: one instanced particle draw call around the camera, a few breath sprites, one instanced puddle mesh.
 import * as THREE from 'three';
-import { canvasTexture } from './toon.js';
+import { canvasTexture , rimUniforms } from './toon.js';
 import { mulberry } from './world.js';
 import { PATH_W } from './course.js';
 
@@ -37,28 +37,32 @@ export function crowdStyleFor(vis) {
 // look per season, then weather overrides
 function palette(vis) {
   const P = {
-    sky: [0x2f8cff, 0x8fd3ff, 0xe9f8ff], fog: [0xcdeeff, 700, 3200], hemi: [0xdff0ff, 0x8fc070, 1.45], sun: [0xfff3dd, 2.3], sunDir: [-0.45, 0.82, 0.38],
+    sky: [0x2f8cff, 0x8fd3ff, 0xe9f8ff], fog: [0xcdeeff, 700, 3200], hemi: [0xbfdcff, 0x7fae5c, 1.22], sun: [0xfff0d2, 3.0], sunDir: [-0.62, 0.62, 0.48],
     grass: [1, 1, 1], frost: 0, wet: 0, litter: 0, crowns: null, tuft: 0x43a636, far: [0xc9d6a0, 0xd0d5b5], hills: null, cloud: [0xffffff, 0x6a88b0, 0.35],
     particles: null, breath: false, puddles: false, sunDisc: false, heat: false, wind: 0.08, path: 0xffffff, cloudScale: 1,
   };
   switch (vis.season) {
     case 'winter':
-      Object.assign(P, { sky: [0x5d9ee8, 0xbcdcf4, 0xf2f8ff], fog: [0xe2eef8, 380, 2400], hemi: [0xe6f0ff, 0x8aa0b0, 1.5], sun: [0xffe7c4, 1.75], sunDir: [-0.7, 0.42, 0.45],
+      Object.assign(P, { sky: [0x5d9ee8, 0xbcdcf4, 0xf2f8ff], fog: [0xe2eef8, 380, 2400], hemi: [0xc4d8ff, 0x8aa0c0, 1.3], sun: [0xffdcae, 2.5], sunDir: [-0.72, 0.4, 0.5],
         grass: [0.84, 1.0, 0.98], frost: 0.72, crowns: [0x2f7f52, 0x3a8a5c, 0x2a6e4a, 0xdfeef2, 0xc8dde6], tuft: 0x9fc9b4, far: [0xdfe8ea, 0xe3ebee], breath: true, cloud: [0xffffff, 0x8aa3c0, 0.45] });
       break;
     case 'summer':
-      Object.assign(P, { sky: [0x1a78ff, 0x6cc4ff, 0xfff1d6], fog: [0xfff0d8, 800, 3600], hemi: [0xfff4dc, 0x9ac060, 1.5], sun: [0xffe9b8, 2.75], sunDir: [-0.35, 0.9, 0.3],
+      Object.assign(P, { sky: [0x1a78ff, 0x6cc4ff, 0xfff1d6], fog: [0xfff0d8, 800, 3600], hemi: [0xc9e2ff, 0x8fba50, 1.2], sun: [0xffe8b4, 3.3], sunDir: [-0.5, 0.72, 0.45],
         grass: [1.06, 1.0, 0.72], crowns: [0x2fa83c, 0x3cb44b, 0x52c241, 0x6fcb3a, 0x2c9a44], tuft: 0x5fae30, sunDisc: true, heat: true });
       break;
     case 'autumn':
-      Object.assign(P, { sky: [0x3f86d6, 0x9fd0ee, 0xfbead2], fog: [0xf3e2c8, 520, 2800], hemi: [0xfff0dc, 0x9a8a50, 1.4], sun: [0xffd9a0, 2.1], sunDir: [-0.65, 0.5, 0.42],
-        grass: [1.05, 0.93, 0.62], litter: 0.75, crowns: [0xe86a1f, 0xf2a127, 0xd8452b, 0xe9c23a, 0x7aa83a, 0xc4561f], tuft: 0x6f9a34, far: [0xd8cfa0, 0xdcd3ac],
+      Object.assign(P, { sky: [0x3f86d6, 0x9fd0ee, 0xfbead2], fog: [0xf3e2c8, 520, 2800], hemi: [0xcfd8f6, 0xa08850, 1.18], sun: [0xffcf8e, 3.0], sunDir: [-0.7, 0.44, 0.5],
+        grass: [0.98, 0.9, 0.55], litter: 0.75, crowns: [0xe86a1f, 0xf2a127, 0xd8452b, 0xe9c23a, 0x7aa83a, 0xc4561f], tuft: 0x6f9a34, far: [0xd8cfa0, 0xdcd3ac],
         particles: { kind: 2, n: 240, vel: [0.6, -1.1, 0.3], sway: 0.9, size: 0.27, cols: [0xe86a1f, 0xf2a127, 0xd8452b, 0xe9c23a] } });
       break;
     default: // spring
       Object.assign(P, { crowns: [0x3cb44b, 0x4cc552, 0x63c94a, 0x7fd14a, 0xffb6d5, 0xffd1e4, 0xfff0f6],
         particles: { kind: 1, n: 260, vel: [0.4, -0.7, 0.2], sway: 0.7, size: 0.2, cols: [0xffc2dc, 0xffe3ee, 0xffffff, 0xff9fc8] } });
   }
+  // the lens and the colourist: shadows / highlights / saturation / glare per season
+  P.grade = { winter: { sat: 1.1, shadow: [0.9, 0.97, 1.16], high: [1.03, 1.0, 0.97], sun: 0xffd9a8, glare: 0.4 }, summer: { sat: 1.16, shadow: [0.94, 0.98, 1.1], high: [1.05, 1.0, 0.93], sun: 0xffe0a0, glare: 0.34 },
+    autumn: { sat: 1.12, shadow: [0.92, 0.93, 1.14], high: [1.06, 1.0, 0.9], sun: 0xffb868, glare: 0.5 } }[vis.season] || { sat: 1.14, shadow: [0.93, 0.98, 1.1], high: [1.03, 1.0, 0.96], sun: 0xffe6b0, glare: 0.32 };
+  P.rim = { winter: [0.62, 0.78, 1.1], autumn: [1.0, 0.72, 0.45], summer: [0.8, 0.88, 1.0] }[vis.season] || [0.65, 0.82, 1.0];
   switch (vis.weather) {
     case 'rain':
       Object.assign(P, { sky: [0x6f7f95, 0x9eabbb, 0xc9d0d8], fog: [0xb4bec9, 140, 1300], hemi: [0xd6dee8, 0x6d8a6a, 1.55], sun: [0xe8eef8, 0.85], wet: 1, puddles: true, path: 0xb8c2d8,
@@ -96,6 +100,8 @@ export function buildWeather({ scene, world, hemi, sun, sunDir, C, visual }) {
   hemi.color.set(P.hemi[0]); hemi.groundColor.set(P.hemi[1]); hemi.intensity = P.hemi[2];
   sun.color.set(P.sun[0]); sun.intensity = P.sun[1];
   sunDir.set(...P.sunDir).normalize();
+  if (['rain', 'fog'].includes(vis.weather)) P.grade.glare = 0;
+  rimUniforms.uRim.value.setRGB(...P.rim);
   if (vis.weather === 'rain' || vis.weather === 'fog') sun.shadow.radius = 6;
   T.cloudMat.color.set(P.cloud[0]); T.cloudMat.emissive.set(P.cloud[1]); T.cloudMat.emissiveIntensity = P.cloud[2];
   if (T.cloudMesh) T.cloudMesh.scale.set(1, P.cloudScale < 0.01 ? 0.001 : 1, 1), T.cloudMesh.visible = P.cloudScale > 0.01;
@@ -258,5 +264,5 @@ export function buildWeather({ scene, world, hemi, sun, sunDir, C, visual }) {
     for (const L of puffs) for (const sp of L.sprites) scene.remove(sp);
     for (const d of disposables) d.dispose?.();
   }
-  return { vis, update, dispose, palette: P };
+  return { vis, update, dispose, palette: P, grade: P.grade };
 }

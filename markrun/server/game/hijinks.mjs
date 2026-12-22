@@ -1,8 +1,7 @@
 // MARKRUN live hijinks planner v2 (docs/HIJINKS_V2.md): Wacky Races in the race shot itself.
 //
 //   planHijinks({ racePlan, runners?, facts?, backedBy?, rng?, max? }) -> hijinks[]
-//   hijinkWindows(hijinks) -> slow windows (race seconds) for retimeForWindows
-//   applyHijinks(racePlan, hijinks, { maxDurationS }) -> NEW plan: clock eased to 1x round each beat, every broadcastS recomputed
+//   applyHijinks(racePlan, hijinks, { maxDurationS, backedIds }) -> NEW plan on the highlights clock (highlights.mjs): 1x round each beat, quiet stretches cut
 //
 // Every hijink is the visible CAUSE of something that really happens at that moment, and most of them have a real
 // CONSEQUENCE: a place lost or gained on screen.
@@ -14,11 +13,12 @@
 // intervals, a half last week, a marathon block, a race tomorrow. Names from activity titles are never used.
 // Nothing here moves a runner or changes a time: the TV places runners from the plan and only animates on top.
 // Pure: no DOM, no randomness beyond `rng`.
-import { timeAtDistance, raceToBroadcast, distanceAt, rankAt, retimeForWindows } from './raceplan.mjs';
+import { timeAtDistance, raceToBroadcast, distanceAt, rankAt } from './raceplan.mjs';
+import { highlightClock, gagExtent, gagTiming } from './highlights.mjs';
 
 const HILLS = [[1720, 1960], [4220, 4460]];
 const onHill = (m) => HILLS.some(([a, b]) => m >= a - 20 && m <= b + 20);
-export const RULES = { slow: 1.04, surge: 0.96, gapB: 2, max: 10, beatBefore: 2.2, beatAfter: 1.8, ramp: 3.5, maxDurationS: 178 };
+export const RULES = { slow: 1.04, surge: 0.96, max: 6, maxDurationS: 182 };
 
 // kind: { cause: 'slow'|'surge'|'pass'|'hill'|'flavourSlow'|'flavourSurge', fact?, caption, warn (threat, shown in the uh-oh chip), angles, line }
 export const HIJINK_KINDS = {
@@ -85,7 +85,7 @@ const pct = (r) => Math.round(Math.abs(r - 1) * 100);
 const km = (m) => `${(m / 1000).toFixed(1)} km`;
 const UP = (s) => String(s).toUpperCase();
 
-export function planHijinks({ racePlan, runners = [], facts = {}, backedBy = {}, backedIds = null, rng = 1, max = RULES.max, noneShare = 0, recent = [] } = {}) {
+export function planHijinks({ racePlan, runners = [], facts = {}, backedBy = {}, backedIds = null, rng = 1, max = RULES.max, noneShare = 0, recent = [], only = [] } = {}) { // only: (tests / previews) just these kinds
   if (!racePlan?.runners?.length || !racePlan.timeMap?.map) return [];
   const R = typeof rng === 'function' ? rng : mulberry(typeof rng === 'number' ? rng : 1);
   const tm = racePlan.timeMap, PR = racePlan.runners;
@@ -95,7 +95,6 @@ export function planHijinks({ racePlan, runners = [], facts = {}, backedBy = {},
   const isB = (id) => backers(id).length > 0;
   const pace = (r, m0, m1) => (timeAtDistance(r.progress, Math.min(5000, m1)) - timeAtDistance(r.progress, Math.max(0, m0))) / (Math.min(5000, m1) - Math.max(0, m0)) / (r.officialS / 5000);
   const B = (t) => raceToBroadcast(tm, t);
-  const rate = (t) => 1 / Math.max(1e-3, B(t + 0.5) - B(t - 0.5)); // race s per broadcast s here
   const leaderT = (m) => Math.min(...PR.map((r) => timeAtDistance(r.progress, m)));
   const tFinalKm = leaderT(4000), tLast300 = leaderT(4700), tRoar = leaderT(4480); // from the top of the last Hill the finish has the floor
   const top2 = (t) => rankAt(PR, t).slice(0, 2);
@@ -171,12 +170,8 @@ export function planHijinks({ racePlan, runners = [], facts = {}, backedBy = {},
       + (isB(c.who) ? 4 : 0) + (c.other && isB(c.other) ? 2.5 : 0) // the money is watching
       + (c.type !== 'none' ? 2 : 0) + (c.lead ? 1.5 : 0) - (c.early ? 1.5 : 0);
     // race-second timeline: telegraph -> gag -> beat (1x) -> consequence
-    const r = rate(c.t);
     c.beat = c.t + 0.5;
-    c.b0 = c.finale ? 4.5 : RULES.beatBefore; c.b1 = c.finale ? 3.5 : RULES.beatAfter;
-    c.at = c.beat - c.b0 - RULES.ramp - Math.min(20, 1.6 * r);
-    c.tel = c.at - Math.min(26, 2.2 * r);
-    c.until = c.beat + c.b1 + RULES.ramp * 0.6;
+    Object.assign(c, gagExtent(c.beat, c.finale));
   }
   // ---- choose: best first, spread out, one of each kind, nothing overlapping (telegraph to until), >= gapB apart ----
   const out = [];
@@ -186,13 +181,13 @@ export function planHijinks({ racePlan, runners = [], facts = {}, backedBy = {},
   const honest = (c) => { const d = seenChange(c); return c.type === 'none' ? d === 0 : c.type === 'lose' ? d > 0 : d < 0; };
   // "does the last man lose a place?" is not a question
   const trivial = (c) => { const pl = rankAt(PR, Math.max(1, c.tel)).indexOf(c.who) + 1, k = HIJINK_KINDS[c.kind].cause; return k === 'surge' ? pl === 1 : pl === PR.length; };
-  const pool = C.filter((c) => c.tel > 50 && c.at > 0 && (c.until < tRoar || c.finale) && (c.finale || (honest(c) && !(c.type === 'none' && c.kind !== 'hill_rope' && trivial(c)))));
+  const pool = C.filter((c) => (!only.length || only.includes(c.kind)) && c.tel > 50 && c.at > 0 && (c.until < tRoar || c.finale) && (c.finale || (honest(c) && !(c.type === 'none' && c.kind !== 'hill_rope' && trivial(c)))));
   { const f = pool.filter((c) => c.finale).at(-1); if (f) out.push(f); } // THE moment goes in first
   while (out.length < max) {
     let best = null, bestS = -1e9;
     for (const c of pool) {
       if (out.some((o) => o.kind === c.kind)) continue;
-      if (out.some((o) => B(c.tel) < B(o.until) + RULES.gapB && B(c.until) > B(o.tel) - RULES.gapB)) continue;
+      if (out.some((o) => c.tel < o.until + 16 && c.until > o.tel - 16)) continue; // (room for a cut, or a breath, between two gags)
       if (out.filter((o) => o.who === c.who).length >= 3) continue;
       const near = out.length ? Math.min(...out.map((o) => Math.abs(B(c.beat) - B(o.beat)))) : 20;
       const nones = out.filter((o) => o.type === 'none').length;
@@ -230,7 +225,7 @@ export function planHijinks({ racePlan, runners = [], facts = {}, backedBy = {},
     if (c.type === 'none' && lean) { const f = HELD[lean].filter((t) => !usedMoney.has(t)); const t = f[Math.floor(R() * f.length)]; if (t) { usedMoney.add(t); after = t; } }
     return {
       id: `hj${i + 1}`, ...(lean ? { lean } : {}), warnLine: { speaker: i % 2 ? 'pam' : 'jeff', text: (WARN_LINE[c.kind] || 'Uh oh, {N}.').replace('{N}', name(c.who)) }, kind: c.kind, who: c.who, ...(c.other ? { other: c.other } : {}),
-      raceS: { telegraph: r2(c.tel), at: r2(c.at), beat: r2(c.beat), until: r2(c.until), slow0: r2(c.beat - c.b0), slow1: r2(c.beat + c.b1) },
+      raceS: { telegraph: r2(c.tel), at: r2(c.at), beat: r2(c.beat), until: r2(c.until), slow0: r2(c.slow0), slow1: r2(c.slow1) },
       telegraphAtBroadcastS: r2(B(c.tel)), atBroadcastS: r2(B(c.at)), beatBroadcastS: r2(B(c.beat)), untilBroadcastS: r2(B(c.until)),
       params: { atM: c.atM, ...(c.ratio ? { ratio: r2(c.ratio) } : {}), passB: r2(B(c.beat)) },
       consequence, warn, caption: K.caption, name: name(c.who), backers: money, ...(c.finale ? { finale: true } : {}),
@@ -276,24 +271,16 @@ function moneyLine(R, pool, used, v) {
   return t.charAt(0).toUpperCase() + t.slice(1);
 }
 
-// slow windows (race seconds) for retimeForWindows: real time round each beat
-export function hijinkWindows(hijinks = []) {
-  return hijinks.filter((h) => h.raceS?.slow0 != null).map((h) => ({ t0: h.raceS.slow0, t1: h.raceS.slow1, rate: 1, ramp: RULES.ramp }));
-}
-export function applyHijinks(racePlan, hijinks, { maxDurationS = RULES.maxDurationS, telegraphB = 2.6, leadInB = 1.2 } = {}) {
-  const np = retimeForWindows({ ...racePlan, hijinks }, hijinkWindows(hijinks), { maxDurationS });
-  // on the new clock: the gag starts leadInB before the clock starts to ease, the telegraph telegraphB before that
-  const B = (t) => r2(raceToBroadcast(np.timeMap, t));
+// the plan on the highlights clock (highlights.mjs), with every gag on its fixed broadcast timing round its beat:
+// telegraph -> gag -> beat (the real pass, in real time) -> consequence
+export function applyHijinks(racePlan, hijinks, { maxDurationS = RULES.maxDurationS, backedIds = [] } = {}) {
+  const np = highlightClock({ ...racePlan, hijinks }, { gags: hijinks, backedIds, maxDurationS });
   let prevEnd = -1e9;
-  np.hijinks = np.hijinks.map((h) => {
-    if (!h.raceS?.slow0) return h;
-    const easeIn = B(h.raceS.slow0 - RULES.ramp), beat = B(h.raceS.beat);
-    const at = Math.max(prevEnd + 1.6, easeIn - leadInB);
-    let tel = Math.max(prevEnd + 0.6, at - telegraphB);
-    if (tel - prevEnd < 4.5) tel = Math.max(prevEnd + 0.1, at - 6); // no stub shot between two hijinks: the next threat appears straight away
-    const until = Math.max(beat + 2.2, B(h.raceS.slow1 + RULES.ramp * 0.6));
+  np.hijinks = hijinks.map((h) => {
+    const G = gagTiming(h), beat = r2(raceToBroadcast(np.timeMap, h.raceS.beat));
+    const tel = Math.max(prevEnd + 0.1, beat - G.tel), until = beat + G.until;
     prevEnd = until;
-    return { ...h, telegraphAtBroadcastS: r2(tel), atBroadcastS: r2(Math.min(at, beat - 1.5)), beatBroadcastS: beat, untilBroadcastS: r2(until), params: { ...h.params, passB: beat } };
+    return { ...h, telegraphAtBroadcastS: r2(tel), atBroadcastS: r2(beat - G.at), beatBroadcastS: beat, untilBroadcastS: r2(until), params: { ...h.params, passB: beat } };
   });
   return np;
 }
@@ -323,7 +310,7 @@ export function planMicroGags({ racePlan, hijinks = racePlan?.hijinks || [], bac
   for (const c of C) {
     if (out.length >= max) break;
     const b = B(c.t);
-    if (b < 14 || busy.some(([a, z]) => b > a - 1.6 && b < z)) continue;
+    if (b < 14 || (tm.cuts || []).some((x) => (c.t > x.t0 - 8 && c.t < x.t1 + 3)) || busy.some(([a, z]) => b > a - 1.6 && b < z)) continue;
     if (out.some((o) => Math.abs(o.atBroadcastS - b) < gapB)) continue;
     const kind = c.kinds.find((k) => !used[k]) || c.kinds[Math.floor(R() * 2)];
     used[kind] = (used[kind] || 0) + 1;

@@ -34,9 +34,9 @@ const bets = { p1: [{ type: 'win', runnerId: markId, stake: 20 }], p2: [{ type: 
 try { personaliseCommentary(round, bets, players, plan, 7); } catch (e) { console.warn('personaliseCommentary:', e.message); }
 // the hijinks (the visible causes of real slowdowns, surges, passes and the Hill)
 const facts = Object.fromEntries(Object.entries(round.hidden.perfs).map(([id, x]) => [id, x.facts || {}]));
-const hijinks = planHijinks({ racePlan: plan, runners: pub.runners, facts, backedBy: { [markId]: ['Mark'], [joId]: ['Jo'] }, rng: K, max: Number(arg('max', 9)) });
+const hijinks = planHijinks({ racePlan: plan, runners: pub.runners, facts, backedBy: { [markId]: ['Mark'], [joId]: ['Jo'] }, rng: K, max: Number(arg('max', 6)), only: arg('only', '')?.split(',').filter(Boolean) });
 // the shared clock eases to 1x round each beat; every event / commentary time follows its race moment
-plan = applyHijinks(plan, hijinks);
+plan = applyHijinks(plan, hijinks, { backedIds: [markId, joId] });
 plan.microGags = planMicroGags({ racePlan: plan, backedBy: { [markId]: ['Mark'], [joId]: ['Jo'] }, rng: K });
 // one name per runner on screen and in the commentary (the HUD says the short name)
 for (const r of pub.runners) if (r.nickname && r.shortName && r.nickname !== r.shortName) for (const c of plan.commentary || []) c.text = c.text.split(r.nickname).join(r.shortName);
@@ -117,7 +117,7 @@ fs.mkdirSync(path.dirname(OUT), { recursive: true });
 fs.writeFileSync(OUT, html);
 const mb = (fs.statSync(OUT).size / 1048576).toFixed(2);
 console.log(`${path.relative(ROOT, OUT)}: ${mb} MB  round "${pub.title}" (seed ${K}); Mark backs ${nameOf(markId)} (${markId}), Jo backs ${nameOf(joId)} (${joId})`);
-console.log(`  broadcast ${plan.timeMap.durationS} s (+8.5 s pre-roll), mid-race speed-up x${plan.timeMap.retimed.speedup}`);
+console.log(`  broadcast ${plan.timeMap.durationS} s (+8.5 s pre-roll), ${plan.timeMap.cuts.length} cuts`);
 for (const h of plan.hijinks) console.log(`  ${h.id} ${h.kind.padEnd(14)} tel ${h.telegraphAtBroadcastS.toFixed(1)} gag ${h.atBroadcastS.toFixed(1)} beat ${h.beatBroadcastS.toFixed(1)} end ${h.untilBroadcastS.toFixed(1)}  ${nameOf(h.who)}${h.other ? ` / ${nameOf(h.other)}` : ''}  ${h.consequence ? (h.consequence.type === 'lose' ? '-1' : '+1') : '  '}  [${h.warn}]  ${h.truth}${h.after ? `  >> ${h.after.text}` : ''}`);
 console.log('  micro:', plan.microGags.map((m) => `${m.kind}@${m.atBroadcastS.toFixed(0)} ${nameOf(m.who)}`).join(', '));
 console.log('  finish:', ord.map((id) => `${nameOf(id)} ${plan.runners.find((r) => r.id === id).officialS}s`).join(', '));

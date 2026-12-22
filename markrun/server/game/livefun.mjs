@@ -42,7 +42,7 @@ export function dressRunners(roundId, players, betsByPlayer, chosen = {}) {
   return out;
 }
 
-export function planLiveFun(round, betsByPlayer, players, seed = 1, { max = 8, maxDurationS = 168, recent = [] } = {}) {
+export function planLiveFun(round, betsByPlayer, players, seed = 1, { max = 6, maxDurationS = 182, recent = [] } = {}) {
   const plan = round.racePlan;
   if (!plan?.runners?.length) return null;
   const backedBy = {};
@@ -55,7 +55,7 @@ export function planLiveFun(round, betsByPlayer, players, seed = 1, { max = 8, m
   const hijinks = planHijinks({ racePlan: plan, runners, facts, backedBy, rng: seed, max, noneShare: 0.38, recent })
     // a funfair detour has its own show: nothing may land on top of it
     .filter((h) => !plan.runners.some((r) => (r.diversions || []).some((d) => d.runnerId === h.who || r.id === h.who)));
-  const np = applyHijinks(plan, hijinks, { maxDurationS });
+  const np = applyHijinks(plan, hijinks, { maxDurationS, backedIds: Object.keys(backedBy) });
   np.microGags = planMicroGags({ racePlan: np, backedBy, rng: seed });
   // the phones' question for each hijink, with the outcome read off the final clock (never sent to a phone before it happens)
   for (const h of np.hijinks) {

@@ -25,7 +25,14 @@ export function createSim(plan, C, publicRunners) {
   const firstFinishB = byId[finishOrder[0]].finishB;
   const lastFinishB = byId[finishOrder.at(-1)].finishB;
   const photoFinish = n > 1 && times[1] - times[0] <= 1.5;
-  const rateAt = (b) => Math.max(0.05, (broadcastToRace(tm, b + 0.05) - broadcastToRace(tm, b - 0.05)) / 0.1);
+  // the highlights edit: the race clock jumps over quiet stretches at these broadcast moments (the TV cuts there)
+  const jumps = (tm.cuts || []).map((c) => ({ b: c.b, end: raceToBroadcast(tm, c.t1) }));
+  // `to`, but never across a jump from `from`
+  function near(from, to) {
+    for (const j of jumps) { if (to > from && j.b >= from - 1e-6 && j.b < to) return j.b; if (to < from && j.end <= from + 1e-6 && j.end > to) to = j.end; }
+    return to;
+  }
+  const rateAt = (b) => { const b0 = near(b, b - 0.05), b1 = near(b, b + 0.05); return Math.max(0.05, b1 - b0 > 0.01 ? (broadcastToRace(tm, b1) - broadcastToRace(tm, b0)) / (b1 - b0) : 1); };
 
   const cache = new Map();
   function stateAt(b) {
@@ -96,6 +103,6 @@ export function createSim(plan, C, publicRunners) {
   const gapM = (a, c, b) => { const s = stateAt(b); return Math.abs((s.byId[a]?.m ?? 0) - (s.byId[c]?.m ?? 0)); };
   const finishedAt = (id, b) => stateAt(b).byId[id]?.finished;
   const allFinishedAt = (b) => b > lastFinishB;
-  return { stateAt, orderAt, gapM, finishedAt, allFinishedAt, firstFinishB, lastFinishB, photoFinish, finishOrder, place, byId, R, rateAt, durationS: tm.durationS };
+  return { stateAt, orderAt, gapM, finishedAt, allFinishedAt, firstFinishB, lastFinishB, photoFinish, finishOrder, place, byId, R, rateAt, jumps, near, durationS: tm.durationS };
 }
 export function fmtTime(s) { const m = Math.floor(s / 60), r = Math.round(s - m * 60); return `${m}:${String(r).padStart(2, '0')}`; }

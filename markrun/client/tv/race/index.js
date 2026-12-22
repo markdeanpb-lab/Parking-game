@@ -62,6 +62,7 @@ import { buildFunfair } from './funfair.js';
 import { outlineUniforms, disposeMaterialCache, toon, mesh, canvasTexture } from './toon.js';
 import { buildPodium } from './podium.js';
 import { buildDressing } from './dressing.js';
+import { createPost } from './post.js';
 
 const PRE_ROLL = 8.5; // broadcast seconds of helicopter + start line before the gun (b runs from -PRE_ROLL)
 
@@ -82,6 +83,7 @@ export function createRaceView(container, opts = {}) {
   renderer.toneMapping = THREE.NoToneMapping;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  const post = createPost(renderer);
   const canvas = renderer.domElement;
   canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block';
   if (getComputedStyle(container).position === 'static') container.style.position = 'relative';
@@ -90,9 +92,10 @@ export function createRaceView(container, opts = {}) {
   const vig = document.createElement('div');
   vig.style.cssText = 'position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse 78% 82% at 50% 46%,rgba(16,14,60,0) 58%,rgba(16,14,60,.34) 100%)';
   container.appendChild(vig);
+  vig.style.display = post.level ? 'none' : ''; // (the lens draws its own)
   const scene = new THREE.Scene();
   scene.fog = new THREE.Fog(0xcdeeff, 700, 3200);
-  const camera = new THREE.PerspectiveCamera(45, 16 / 9, 0.3, 9000);
+  const camera = new THREE.PerspectiveCamera(45, 16 / 9, 0.4, 8000);
   const hemi = new THREE.HemisphereLight(0xdff0ff, 0x8fc070, 1.45); scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xfff3dd, 2.3);
   const sunDir = new THREE.Vector3(-0.45, 0.82, 0.38).normalize();
@@ -115,6 +118,7 @@ export function createRaceView(container, opts = {}) {
   const byZone = new Map(); for (const m of crowdMembers) { const k = m.zone ?? 'x'; if (!byZone.has(k)) byZone.set(k, []); byZone.get(k).push(m); }
   const crowds = [...byZone.values()].map((list) => buildCrowd(scene, list));
   const weather = buildWeather({ scene, world, hemi, sun, sunDir, C, visual });
+  post.grade(weather.grade);
   const crowd = { update: (...a) => { crowds.forEach((c) => c.update(...a)); fairCrowd?.update(...a); }, setMask: (fn) => { crowds.forEach((c) => c.setMask(fn)); fairCrowd?.setMask(fn); }, dispose: () => { crowds.forEach((c) => c.dispose()); fairCrowd?.dispose(); } };
 
   // ---------- runners ----------
@@ -127,7 +131,7 @@ export function createRaceView(container, opts = {}) {
   const hud = createHud(container, { runners: runnersPub, backedBy, players, course, park, C });
   let podium = null;
   // live hijinks (hijinks/index.js): plan.hijinks played ON the running race (props + animation only; nothing pauses)
-  const hij = createHijinks({ scene, camera, C, world, runners, pubById, container, getPlan: () => plan, getSim: () => sim, getPlayers: () => players, getShot: () => director?.shot,
+  const hij = createHijinks({ scene, camera, C, world, runners, pubById, container, getPlan: () => plan, getSim: () => sim, getPlayers: () => players, getShot: () => director?.shot, getShots: () => shots,
     emit: (e) => { try { raceCb?.onEvent?.(e); } catch (err) { console.error(err); } } });
 
   // ---------- plan-dependent parts (rebuilt by loadPlan) ----------
@@ -202,6 +206,8 @@ export function createRaceView(container, opts = {}) {
 
   const celebrateFor = (place, n) => (place === 1 ? 'jump' : place === 2 ? 'fist' : place === 3 ? 'fist' : place === n ? 'collapse' : 'kneel');
   function applyRace(bb, dt) {
+    if (Math.abs(bb - (applyRace.b ?? bb)) > 0.06 && sim.jumps.some((j) => (applyRace.b < j.b + 0.01) !== (bb < j.b + 0.01))) for (const id of ids) { const s = sim.stateAt(bb).byId[id]; runners[id].root.rotation.y = Math.atan2(s.tx, s.tz); } // (a jump: already facing the right way)
+    applyRace.b = bb;
     const st = sim.stateAt(Math.max(0, bb));
     const n = ids.length;
     for (const id of ids) {
@@ -368,7 +374,7 @@ export function createRaceView(container, opts = {}) {
     }
   }
   function scaleRings() {
-    for (const id of ids) { const g = rings[id]; if (!g || !g.children.length) continue; const d = camera.position.distanceTo(runners[id].root.position); g.scale.setScalar(THREE.MathUtils.clamp(d * 0.016, 0.9, 3.2)); }
+    for (const id of ids) { const g = rings[id]; if (!g || !g.children.length) continue; const d = camera.position.distanceTo(runners[id].root.position); g.scale.setScalar(THREE.MathUtils.clamp(d * 0.016, 0.9, 3.2)); const p = runners[id].root.position; g.position.y = mode === 'race' ? Math.min(0, C.heightAt(p.x, p.z) + 0.16 - p.y) : 0; } // (a flying runner leaves his ring on the road)
   }
   updateRings();
 
@@ -473,6 +479,7 @@ export function createRaceView(container, opts = {}) {
   // short stingers (UI_SPEC: <= 1.5 s, upper third, one at a time)
   const pairBanner = {};
   function bannerFor(e) {
+    if (e.type !== 'finish' && (e.offAir || hij.activeAt(e.broadcastS ?? b) || hij.activeAt((e.broadcastS ?? b) + 1.2))) return null; // one message at a time: a gag has the screen
     switch (e.type) {
       case 'lead_change': return ['LEAD CHANGE', '', '#ff3d8b'];
       case 'overtake': {
@@ -510,6 +517,8 @@ export function createRaceView(container, opts = {}) {
     const prev = b;
     curSlow = slowFactor(b);
     b = b + dt * curSlow;
+    // the highlights edit: over a quiet stretch in one go, straight into the next shot
+    for (const j of sim.jumps) if (b >= j.b && b < j.end) b = j.end + 1e-3;
     if (b < -4.2 && !titleShown) { titleShown = true; showTitle(true); hud.setDimTop(true); }
     if (b >= -3.6 && titleShown === true) { titleShown = 'done'; showTitle(false); hud.setDimTop(false); }
     // countdown
@@ -546,6 +555,7 @@ export function createRaceView(container, opts = {}) {
   // 0.35x for ~1 s either side of the first finish, eased in/out over 0.6 s (same clock for every runner)
   function slowFactor(bb) {
     if (!sim || opts.finishSlowMo === false) return 1;
+    const gag = hij.slowAt(bb); if (gag < 1) return gag; // (a beat of slow motion on a gag's hit)
     const d = Math.abs(bb - sim.firstFinishB);
     const w = d < 1 ? 1 : d < 1.6 ? 1 - smooth01((d - 1) / 0.6) : 0;
     return 1 - (1 - SLOW) * w;
@@ -639,11 +649,13 @@ export function createRaceView(container, opts = {}) {
   // Adaptive quality: if the machine can't hold a smooth picture, trade sharpness (then shadow detail) for frames.
   // Only ever steps down, and the level is remembered for later rounds so the picture never visibly hunts.
   const basePR = renderer.getPixelRatio();
-  const QUALITY = [{ pr: 1, sh: 2048 }, { pr: 0.8, sh: 2048 }, { pr: 0.66, sh: 1024 }, { pr: 0.5, sh: 0 }];
+  // (post: 3 = the full lens, 2 = no motion blur, 1 = colour and bloom only, 0 = straight to the canvas)
+  const QUALITY = [{ pr: 1, sh: 2048, post: 3, aa: 4 }, { pr: 0.8, sh: 2048, post: 3, aa: 4 }, { pr: 0.72, sh: 1024, post: 2, aa: 2 }, { pr: 0.62, sh: 1024, post: 1, aa: 2 }, { pr: 0.5, sh: 0, post: 0, aa: 0 }];
   let slowSecs = 0, warmSecs = 0, slowSum = 0, trial = null;
   function setQuality(q) {
     qualityLevel = Math.max(0, Math.min(QUALITY.length - 1, q));
     const Q = QUALITY[qualityLevel];
+    post.setLevel(Q.post, Q.aa); vig.style.display = post.level ? 'none' : '';
     renderer.setPixelRatio(Math.max(0.5, basePR * Q.pr)); resize();
     if (Q.sh) { if (sun.shadow.mapSize.x !== Q.sh) { sun.shadow.mapSize.set(Q.sh, Q.sh); sun.shadow.map?.dispose(); sun.shadow.map = null; } sun.castShadow = true; } else sun.castShadow = false;
   }
@@ -661,6 +673,36 @@ export function createRaceView(container, opts = {}) {
   }
   if (qualityLevel && opts.adaptive !== false) setQuality(qualityLevel);
   function setFov(f) { if (Math.abs(camera.fov - f) > 0.01) { camera.fov = f; camera.updateProjectionMatrix(); } }
+  // the lens: focus on whoever the shot is about; long lenses throw the background out, aerials keep everything
+  const lens = { subjects: ids.map(() => ({ x: 0, y: -999, z: 0, r: 1.8 })), sunDir, focus: 20, range: 5, dof: 0, near: 0, glare: weather.grade?.glare ?? 0.3, flash: 0 };
+  const lastCam = { p: new THREE.Vector3(), q: new THREE.Quaternion(), shot: null, mode: '', fov: 0 };
+  function trackLens(dt) {
+    const hardCut = mode !== lastCam.mode || (mode === 'race' && director?.shot !== lastCam.shot && director?.shot?.hard !== false) || camera.position.distanceTo(lastCam.p) > 9 || camera.quaternion.angleTo(lastCam.q) > 0.6;
+    post.track(camera, dt, hardCut);
+    lastCam.p.copy(camera.position); lastCam.q.copy(camera.quaternion); lastCam.mode = mode; lastCam.shot = director?.shot;
+  }
+  function setLens() {
+    const gag = mode === 'race' && b > 0 ? hij.focus?.(b) : null;
+    ids.forEach((id, i) => { const p = runners[id].root.position, S = lens.subjects[i]; S.x = p.x; S.y = p.y; S.z = p.z; S.r = gag?.ids.includes(id) ? gag.r : 1.9; });
+    const fov = camera.fov;
+    let f = 20, range = 4, dof = 0.35, near = 0.5;
+    if (mode === 'race' && director) {
+      const sh = director.shot, tgt = replay || freeze > 0 ? null : (sh?.ids || []).map((id) => runners[id]?.root.position).filter(Boolean);
+      const ds = (tgt?.length ? tgt : [director.cam.look]).map((p) => camera.position.distanceTo(p)).sort((x, y) => x - y);
+      const lk = camera.position.distanceTo(director.cam.look);
+      const inShot = ds.filter((d) => Math.abs(d - lk) < 18); const lo = inShot[0] ?? lk, hi = inShot.at(-1) ?? lk;
+      f = (lo + hi) / 2; range = (hi - lo) / 2 + 3 + f * 0.05;
+      dof = WIDE_SHOTS.has(sh?.type) ? 0.12 : THREE.MathUtils.clamp(1.2 - fov / 42, 0.3, 1); near = WIDE_SHOTS.has(sh?.type) ? 0 : 0.9;
+      if (sh?.focus === 'deep') { dof *= 0.35; near *= 0.3; }
+    } else if (mode === 'podium' && podium) { f = camera.position.distanceTo(podium.center); range = 5; dof = 0.6; near = 0.4; }
+    else if (mode === 'intro') { const fl = introState?.idx === -1; f = fl ? 60 : 5.5; range = fl ? 80 : 1.6; dof = fl ? 0 : 0.85; near = 0; }
+    lens.focus += (f - lens.focus) * (director?.shot !== lens.shot || mode !== 'race' ? 1 : 0.12); lens.shot = director?.shot; // (a quick focus pull inside a shot)
+    lens.range = range; lens.dof = dof; lens.near = near;
+    lens.flash = mode === 'race' && b > 0 && !replay ? hij.flashAt(b) : 0;
+    lens.shutter = freeze > 0 || paused ? 0 : 0.62;
+    return lens;
+  }
+  const crowdUp = () => Math.max(cheer, mode === 'race' && b > 0 ? hij.crowdAt(b) : 0);
   function frame(dt, noRender = false) {
     wall += dt;
     let st = null;
@@ -704,7 +746,7 @@ export function createRaceView(container, opts = {}) {
         const px = c.x + Math.sin(a) * R, pz = c.z + Math.cos(a) * R;
         camera.position.set(px, Math.max(c.y + 3 + ease * 2, C.heightAt(px, pz) + 2.5), pz);
         camera.lookAt(c.x, c.y + 2.3, c.z); setFov(44);
-      } else director.update(b, ddt, shots);
+      } else director.update(b, ddt, shots, { shake: replay || b < 0 ? 0 : hij.shakeAt(b) });
       st = b >= 0 ? sim.stateAt(b) : null;
       if (replay) st = sim.stateAt(replayB());
       // cut away trees between a tracking camera and its subject
@@ -748,17 +790,17 @@ export function createRaceView(container, opts = {}) {
       }
       updateSun(new THREE.Vector3(startSlots[ids[0]]?.x ?? 0, 0, startSlots[ids[0]]?.z ?? 0), mode === 'intro' && introState?.idx === -1 ? 160 : 40);
     }
-    hudDt += dt;
+    hudDt += dt; trackLens(paused ? 0 : dt);
     if (noRender) { weather.update(wall, Math.min(0.1, dt), camera, null, ids.map((id) => runners[id]), true); return; }
     scaleRings(); // intermediate sub-step: simulation only
     world.update(wall);
     funfair?.update(wall);
     const rpos = ids.map((id) => runners[id].root.position);
-    crowd.update(wall, camera.position, rpos, mode === 'podium' ? 0.9 : cheer > 0.02 ? 0.35 + 0.65 * cheer : null);
+    crowd.update(wall, camera.position, rpos, mode === 'podium' ? 0.9 : crowdUp() > 0.02 ? 0.35 + 0.65 * crowdUp() : null);
     weather.update(wall, Math.min(0.1, dt), camera, mode === 'race' && director ? director.cam.look : null, ids.map((id) => runners[id]));
     hud.update(hudDt, mode === 'race' ? hudState(st, b > -1 && marketT == null && !replay) : hudState(null, false));
     hudDt = 0;
-    renderer.render(scene, camera);
+    post.render(scene, camera, setLens(), wall);
   }
   // Real elapsed wall time drives the clock (no slow motion on slow GPUs). It is sub-stepped in <=0.1 s chunks so no
   // event is skipped; a long gap (background tab) catches up at most MAX_CATCHUP s per frame.
@@ -789,7 +831,7 @@ export function createRaceView(container, opts = {}) {
     hij.dispose(); crowd.dispose(); weather.dispose(); funfair?.dispose(); dressing.dispose(); world.dispose(); hud.dispose();
     scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
     disposeRunnerGeometry(); disposeMaterialCache();
-    renderer.dispose(); renderer.forceContextLoss?.(); canvas.remove(); vig.remove();
+    post.dispose(); renderer.dispose(); renderer.forceContextLoss?.(); canvas.remove(); vig.remove();
   }
 
   // debug / test helpers (used by preview + screenshot harness)
@@ -813,11 +855,11 @@ export function createRaceView(container, opts = {}) {
       for (const id of ids) { const r = runners[id]; a.copy(r.root.position).project(camera); c.copy(r.root.position).setY(r.root.position.y + r.height).project(camera); if (a.z > 1 || Math.abs(a.x) > 1 || a.y > 1.2 || c.y < -1.2) continue; best = Math.max(best, Math.abs(c.y - a.y) / 2); }
       return best;
     },
-    lookFrom(px, py, pz, lx, ly, lz, fov = 45) { mode = 'debugcam'; camera.position.set(px, py, pz); camera.lookAt(lx, ly, lz); setFov(fov); hud.setDim(true); renderer.render(scene, camera); },
+    lookFrom(px, py, pz, lx, ly, lz, fov = 45) { mode = 'debugcam'; camera.position.set(px, py, pz); camera.lookAt(lx, ly, lz); setFov(fov); hud.setDim(true); post.track(camera, 0, true); post.render(scene, camera, { sunDir }, 0); },
     step(dt, render = true) { frame(dt, !render); },
     hij,
     get mode() { return mode; },
-    visual, get b() { return b; }, get shots() { return shots; }, get sim() { return sim; }, C, get director() { return director; }, renderer, scene, camera, info: () => renderer.info, fps: () => frameStats.fps, quality: () => qualityLevel,
+    visual, get b() { return b; }, get shots() { return shots; }, get sim() { return sim; }, C, get director() { return director; }, renderer, post, scene, camera, info: () => renderer.info, fps: () => frameStats.fps, quality: () => qualityLevel,
   };
 
   return {

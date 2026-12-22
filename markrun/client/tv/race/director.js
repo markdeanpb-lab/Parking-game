@@ -12,26 +12,29 @@
 // C. Editing: 5-10 s shots mid-race, 3-6 s in the final km, never under 2.5 s (except cutaways); never the same angle
 //    twice in a row; cuts only for a reason (higher priority, beat over, the pass, max length); hard cuts on action,
 //    glides only to reframe the same subject (never front <-> rear); 180-degree rule within a story; while the clock runs
-//    fast only axis-aligned angles (front / rear / high rear), so the background never whips past.
+//    fast only axis-aligned angles (front / rear / high rear), so the background never whips past. The race is an EDIT
+//    (server/game/highlights.mjs): the clock jumps over the quiet stretches, and every jump is a camera cut.
 // D. Camera families, balanced by race time: close tracking ~30% / SET CAMERAS ~30% (fixed broadcast positions around
 //    the real course - finish gantry, avenue, far corner, Hill foot (low hero angle up the climb), Hill top (looking
 //    down it), lake bend, cafe, bend towers, trackside towers - each pans and zooms with the runners through its stretch)
 //    / high DRONE ~25% (aerial tracking that shows the course shape; tags keep runners readable) / chase & other ~15%.
 //    The Hill gets its set camera on BOTH laps (lap 1 the foot, lap 2 a low side-on; whatever story is on the Hill, and a
 //    gag on the Hill stays on it). One establishing WIDE per lap at a story break (the opening flyover when lap 1 has none).
-// E. Gags (hijinks, v2 timing): the threat + the gag on the hijink's own close angle, a hard cut ~1 s before the pass to a
-//    set camera / the drone / the other gag angle; a gag never takes the screen from a backed lead battle in the final km
-//    unless it is happening to one of them. Head-on shots of two runners within ~1 s swing ~23 degrees off the line.
+// E. Gags: each one has its own storyboard (hijinks/boards.js): cameras carried along with the runners ('gagrig') and
+//    cameras standing where the trouble is ('gagset'), all on one side of the action. A gag has the screen from its
+//    telegraph to its end; what's left between gags and jumps is edited by the hierarchy above.
+// G. Operator feel: tracking cameras drift and push in rather than sit rigid, bank a touch in the bends and breathe.
 // F. Finish: head-on dolly; a close finish (photo finish, or under 1 s) cuts to the side-on LINE camera for the last ~3 s
 //    (slow-mo, then the photo freeze takes over from the same side); after the replay <= 5 s of the place camera (only if
 //    someone is about to cross), then the finish gantry pans on to each later finisher.
 // Every shot carries `reason` (see client/tv/race/shotstats.mjs). Positions are analytic in broadcast time: no jitter.
 import * as THREE from 'three';
 import { raceToBroadcast, timeAtDistance, HILL_M } from '../../../server/game/raceplan.mjs';
+import { boardOf } from './hijinks/boards.js';
 
 export const GLIDE_S = 1.3;
 const RUNNER_H = 2.4;      // character height incl. hat (m)
-export const TARGET_FRAC = 0.42; // runner height as a fraction of frame height in tracking shots
+export const TARGET_FRAC = 0.47; // runner height as a fraction of frame height in tracking shots
 const ASPECT = 16 / 9;
 const FIN_PARK = 26;       // the finish camera parks this far beyond the line
 const deg = (r) => (r * 180) / Math.PI;
@@ -43,6 +46,8 @@ export function buildShotList({ plan, sim, backedIds = [], C, world, funfair, hi
   let _signs = null; // gagSide(): sign boards to keep the hijink camera away from
   const tm = plan.timeMap;
   const S = (t) => sim.stateAt(Math.max(0, t));
+  // the highlights edit: the race clock jumps at these moments, so a shot never looks across one
+  const jumps = (tm.cuts || []).map((c) => ({ b: c.b, end: raceToBroadcast(tm, c.t1) }));
   const leaderAtB = (m) => raceToBroadcast(tm, Math.min(...plan.runners.map((r) => timeAtDistance(r.progress, m))));
   const rate = (b) => (b <= 0 ? 4 : sim.rateAt(b));
   const meanRate = (a, b) => { let s = 0, n = 0; for (let t = a; t <= b; t += Math.max(0.5, (b - a) / 12)) { s += rate(t); n++; } return s / Math.max(1, n); };
@@ -57,9 +62,9 @@ export function buildShotList({ plan, sim, backedIds = [], C, world, funfair, hi
 
   // ---- fixed beats ----
   let gunEnd = 0.25 + 8;
-  for (let t = 0.25; t < 30; t += 0.25) if (rate(t) > 7) { gunEnd = Math.max(gunEnd, t); break; }
+  for (let t = 0.25; t < 30; t += 0.25) if (rate(t) > 7 && !jumps.some((j) => Math.abs(j.b - t) < 0.5)) { gunEnd = Math.max(gunEnd, t); break; }
   // the finish camera locks on for the last ~150 m (only the last ~70 m on a runaway: the money is further back)
-  const bFin = Math.max(gunEnd + 8, Math.min(firstFin - 2, leaderAtB(runaway ? 4935 : 4850)));
+  const bFin = Math.max(gunEnd + 8, Math.min(firstFin - 2, leaderAtB(runaway ? 4935 : 4850)), ...hijinks.filter((h) => h.untilBroadcastS < firstFin - 1.5).map((h) => h.untilBroadcastS));
 
   out.push({ type: 'heli', a: -8.5, b: -3.2, hard: true, reason: 'opening flyover' });
   out.push({ type: 'startgo', a: -3.2, b: 0.25, hard: true, reason: 'on your marks' });
@@ -69,7 +74,7 @@ export function buildShotList({ plan, sim, backedIds = [], C, world, funfair, hi
   // overtakes known in advance: lead changes and passes involving a backed runner (a back-and-forth inside 6 s counts once)
   const ovs = [];
   for (const e of plan.events || []) {
-    if (e.broadcastS < gunEnd + 1 || e.broadcastS > bFin - 2) continue;
+    if (e.offAir || e.broadcastS < gunEnd + 1 || e.broadcastS > bFin - 2) continue;
     const lead = e.type === 'lead_change';
     if (e.type !== 'overtake' && !lead) continue;
     const by = lead ? e.to : e.by, on = lead ? e.from : e.on;
@@ -92,14 +97,12 @@ export function buildShotList({ plan, sim, backedIds = [], C, world, funfair, hi
     for (const strict of [true, false]) for (let t = Math.max(a, gunEnd + 2); t < e; t += 0.25) {
       if (hijinks.some((h) => (h.telegraphAtBroadcastS ?? h.atBroadcastS - 1.2) < t + 6 && h.untilBroadcastS > t - 0.5)) continue;
       if (strict && (plan.events || []).some((ev) => ['overtake', 'lead_change'].includes(ev.type) && ev.broadcastS > t - 0.5 && ev.broadcastS < t + 6.5)) continue;
+      if (jumps.some((j) => j.b > t - 0.3 && j.b < t + 4.5)) continue;
       return [t, t + 4];
     }
     return [a, e];
   });
   const estDone = [false, false];
-  // a hijink may take the screen from a final-km lead battle only while no lead is changing hands (+-3 s)
-  const leadB = (plan.events || []).filter((e) => e.type === 'lead_change').map((e) => e.broadcastS);
-  const hjPrio = (h) => h.finale ? 1.5 : (leadB.some((x) => x > h.atBroadcastS - 3 && x < h.untilBroadcastS + 3) ? (h.prio ?? 2.8) : Math.min(1.9, h.prio ?? 2.8));
   function cands(t) {
     const st = S(t); const live = st.order.filter((id) => !st.byId[id].finished);
     if (!live.length) return [];
@@ -110,13 +113,6 @@ export function buildShotList({ plan, sim, backedIds = [], C, world, funfair, hi
     // 2: lead battle in the final km
     const lb = live.length > 1 && L.m >= 4000 && gapS(st, live[0], live[1]) <= 2;
     if (lb) c.push({ prio: 2, key: `lb:${live[0]}|${live[1]}`, ids: near([live[0], live[1]]), kind: 'battle', reason: `lead battle in the final km (${gapS(st, live[0], live[1]).toFixed(1)} s)` });
-    // in the final km a gag that isn't happening to the battling leaders never takes the screen from a backed lead battle
-    const lbBacked = lb && (isB(live[0]) || isB(live[1]));
-    for (const h of hijinks) if (t >= (h.telegraphAtBroadcastS ?? h.atBroadcastS - 1.2) && t < h.untilBroadcastS && !st.byId[h.who]?.finished) {
-      const unrelated = lbBacked && ![live[0], live[1]].includes(h.who) && ![live[0], live[1]].includes(h.other);
-      const hjPhase = t < (h.beatBroadcastS ?? h.untilBroadcastS) - 1 ? 'gag' : 'beat'; // the threat + the gag, then the pass
-      c.push({ prio: unrelated ? 2.9 : hjPrio(h), key: `hj:${h.id}`, hjPhase, ids: [h.who, h.other].filter(Boolean), kind: 'hijink', angles: h.angles, lookAhead: h.lookAhead || 0, reason: `hijink: ${h.kind} (${short(h.who)})` });
-    }
     // 3.6: one wide establishing shot each lap (outranks the backed battles once, while it's in its window) (the field and the shape of the course)
     for (const [i, [e0, e1]] of estWin.entries()) if (!estDone[i] && t >= e0 && t < e1) c.push({ prio: 3.6, key: `est:${i}`, ids: live, kind: 'establish', lap: i, reason: `establishing wide, lap ${i + 1}` });
     // 3 / 4: a pass about to happen (pre-positioned), then the passer coming at us
@@ -218,13 +214,13 @@ export function buildShotList({ plan, sim, backedIds = [], C, world, funfair, hi
 
   // ---- B: angle grammar ----
   // camera families and the target share of race time: close tracking / set cameras / high drone / chase & other
-  const FAMILY = { headon: 'close', side: 'close', high3q: 'close', gag3q: 'close', gagside: 'close', gagrear: 'close', breakaway: 'close', hilltop: 'close', hillside: 'close',
+  const FAMILY = { headon: 'close', side: 'close', high3q: 'close', gagrig: 'close', gagset: 'fixed', breakaway: 'close', hilltop: 'close', hillside: 'close',
     fixed: 'fixed', cutaway: 'fixed', drone: 'drone', pack: 'drone', wide: 'drone', chase: 'other', shoulder: 'other', hill: 'other' };
   const TARGET = { close: 0.3, fixed: 0.3, drone: 0.25, other: 0.15 };
   const famTime = { close: 6, fixed: 6, drone: 5, other: 3 }; // a prior (20 s at the target shares) so early shots don't swing it
   let hjN = 0;
   const deficit = (type) => { const f = FAMILY[type] || 'other'; const tot = Object.values(famTime).reduce((a, x) => a + x, 0) + 1e-6; return TARGET[f] - famTime[f] / tot; };
-  const FRONT = new Set(['headon', 'high3q', 'breakaway', 'hilltop', 'gag3q']), REAR = new Set(['chase', 'shoulder', 'pack', 'hill', 'gagrear']);
+  const FRONT = new Set(['headon', 'high3q', 'breakaway', 'hilltop']), REAR = new Set(['chase', 'shoulder', 'pack', 'hill']);
   const used = {};
   function angleFor(c, prevType, r) {
     const slow = r <= 6;
@@ -322,13 +318,42 @@ export function buildShotList({ plan, sim, backedIds = [], C, world, funfair, hi
     return shot;
   };
   const sameSet = (x, y) => x && y && x.length === y.length && x.every((id) => y.includes(id));
-  for (let t = gunEnd; t < bFin - 0.01; t += 0.25) {
+  // the show is cut into stretches: between two jumps of the clock, or up to / after a gag's own storyboard
+  const boards = hijinks.map((h) => ({ h, bd: boardOf(h), a: h.telegraphAtBroadcastS ?? h.atBroadcastS - 1.5, b: h.untilBroadcastS })).filter((x) => x.bd && x.b <= bFin + 0.01).sort((x, y) => x.a - y.a);
+  const stretches = [];
+  {
+    let from = gunEnd;
+    const stops = [...jumps.map((j) => [j.b, j.end]), ...boards.map((x) => [x.a, x.b, x])].filter(([a]) => a >= gunEnd - 0.01 && a < bFin).sort((x, y) => x[0] - y[0]);
+    for (const [a, b, x] of stops) { if (a - from > 0.3) stretches.push({ a: from, b: a }); if (x) stretches.push({ a: x.a, b: x.b, board: x }); from = Math.max(from, b); }
+    if (bFin - from > 0.05) stretches.push({ a: from, b: bFin });
+    // a scrap of time between two things is nobody's shot: give it to the gag before or after it
+    for (let i = stretches.length - 1; i >= 0; i--) { const q = stretches[i]; if (q.board || q.b - q.a >= 2.4) continue; const jumpAt = (t) => jumps.some((j) => Math.abs(j.b - t) < 0.05 || Math.abs(j.end - t) < 0.05); const nx = stretches[i + 1], pv = stretches[i - 1];
+      if (nx?.board && Math.abs(nx.a - q.b) < 0.05 && !jumpAt(q.b)) { nx.a = q.a; stretches.splice(i, 1); } else if (pv?.board && Math.abs(pv.b - q.a) < 0.05 && !jumpAt(q.a)) { pv.b = q.b; stretches.splice(i, 1); } }
+  }
+  function pushBoard({ a, b, board: { h, bd } }) {
+    const at = h.atBroadcastS, ids = [h.who, h.other].filter(Boolean);
+    let side = null;
+    for (const [i, q] of bd.shots.entries()) {
+      const sa = i ? at + q.a : a, sb = i === bd.shots.length - 1 ? b : at + q.b; if (sb - sa < 0.2) continue;
+      const s = { type: q.set != null ? 'gagset' : 'gagrig', a: sa, b: sb, u0: at + q.a, u1: at + q.b, q, h, ids: q.on === 'other' && h.other ? [h.other] : q.on === 'pair' ? ids : [h.who], who: h.who, key: `hj:${h.id}`, kind: 'hijink', prio: 1, hard: true, reason: `hijink: ${h.kind} (${h.who}) shot ${i + 1}` };
+      if (side == null) side = boardSide(h, bd); s.side = side;
+      out.push(s); famTime.close += sb - sa;
+    }
+    cur = null; prevT = 'gagrig'; lastSeen[h.who] = b; if (h.other) lastSeen[h.other] = b;
+    const m = S((a + b) / 2).byId[h.who]?.m ?? 0, g = C.geoOf(m); if (g > 1650 && g < 1960) hillDone[m > 2500 ? 1 : 0] = true;
+  }
+  let segB = bFin;
+  for (const seg of stretches) {
+   if (cur) cur.b = Math.min(cur.b, seg.a);
+   if (seg.board) { pushBoard(seg); continue; }
+   cur = null; segB = seg.b; const n0 = out.length;
+   for (let t = seg.a; t < seg.b - 0.01; t += 0.25) {
     const st = S(t);
     // final-km pacing follows the story on screen (a runaway leader doesn't speed up the cutting of the battle behind)
     const subjM = (ids) => Math.max(0, ...(ids || []).map((id) => (st.byId[id]?.finished ? 5000 : st.byId[id]?.m ?? 0)));
     const fk = subjM(cur?.ids || [st.order[0]]) >= 4000;
-    // calm pacing: a story ends after >= 8 s mid-race (>= 4 s in the final km); max 10 s / 5 s per angle
-    const minL = fk ? 4 : 8, maxL = fk ? 5 : 10;
+    // calm pacing: a story ends after >= 5.5 s mid-race (>= 4 s in the final km); max 7.5 s / 5 s per angle
+    const minL = fk ? 4 : 5.5, maxL = fk ? 5 : 7.5;
     const cs = cands(t).map((c) => (c.kind === 'overtake' && c.phase === 'pre' && c.at - t < 3 && cur?.key !== c.key ? { ...c, phase: 'post' } : c)); // too late to set up the chase: go straight to the front
     let best = cs[0]; if (!best) continue;
     // the lap's establishing wide takes the first natural story break in its window
@@ -339,7 +364,7 @@ export function buildShotList({ plan, sim, backedIds = [], C, world, funfair, hi
     const holdHill = cur.kind === 'hill' && len < 5;
     const live = cs.find((c) => c.key === cur.key);
     const still = live || (holdCheck || holdHill ? cur : null);
-    if (bFin - t < 3) continue; // no stub shot before the finish camera
+    if (segB - t < 3) continue; // no stub shot before the next cut
     let next = null, why = '', hard = false;
     // only a lead change or a backed pass may interrupt before 4 s (never before 3 s); the Hill runs its course unless a lead changes
     const canInterrupt = (c) => c.key !== cur.key && c.prio < cur.prio - 0.5 && (holdHill ? c.kind === 'overtake' && c.prio <= 3 : len >= (c.kind === 'overtake' ? 3 : 4)) && !(holdCheck && c.kind !== 'overtake');
@@ -381,7 +406,9 @@ export function buildShotList({ plan, sim, backedIds = [], C, world, funfair, hi
       if (sh.cam?.hill) hillDone[S(t).leader.m > 2500 ? 1 : 0] = true;
     }
   }
-  if (cur) cur.b = bFin;
+   if (cur) cur.b = seg.b;
+   for (const s of out.slice(n0)) { s.lo = seg.a; s.hi = seg.b; } // (headings and framing never look past the cut)
+  }
   // the finish: the head-on camera brings them up the straight; a close finish (a dead heat on the clock, or under ~1 s)
   // cuts to the side-on LINE camera for the last ~3 s, so the slow-mo and the photo freeze read who got there first
   const tight = sim.photoFinish || margin < 1;
@@ -429,7 +456,7 @@ export function buildShotList({ plan, sim, backedIds = [], C, world, funfair, hi
   for (const s of out) {
     s.rate = meanRate(Math.max(0, s.a), Math.max(0.5, s.b));
     s.ids = s.ids || null;
-    if (['heli', 'startgo', 'finishcam', 'linecam', 'placecam', 'celebrate', 'fixed'].includes(s.type)) continue;
+    if (['heli', 'startgo', 'finishcam', 'linecam', 'placecam', 'celebrate', 'fixed', 'gagrig', 'gagset'].includes(s.type)) continue;
     const ids = s.ids || leadGroupAt(sim, (s.a + s.b) / 2);
     let spread = 0;
     for (let k = 0; k <= 6; k++) { const st = S(s.a + ((s.b - s.a) * k) / 6); const ms = ids.map((id) => st.byId[id]).filter((r) => r && !r.finished).map((r) => r.m); if (ms.length) spread = Math.max(spread, Math.max(...ms) - Math.min(...ms)); }
@@ -439,14 +466,13 @@ export function buildShotList({ plan, sim, backedIds = [], C, world, funfair, hi
     s.side = s.fair ? chooseSide({ ...s, dist: 20 }, ids) : seqSide;
     switch (s.type) {
       case 'side': {
-        s.dist = THREE.MathUtils.clamp(14 + 1.2 * s.rate, 17, 30);
+        s.dist = s.fair ? 20 : THREE.MathUtils.clamp(11 + 1.2 * s.rate, 12, 20); // (a rail camera: close enough for the background to streak)
         const fitFov = deg(2 * Math.atan((spread + 4) / (2 * ASPECT * s.dist)));
-        s.fov = THREE.MathUtils.clamp(Math.max(fovFor(s.dist, 0.36), fitFov), 5, 34);
-        if (!s.fair && !world.inPark?.(0, 0) && false) s.side = -s.side;
+        s.fov = THREE.MathUtils.clamp(Math.max(fovFor(s.dist, 0.42), fitFov), 5, 38);
         break;
       }
       case 'headon': {
-        let want = s.start ? 30 : THREE.MathUtils.clamp(18 + 1.25 * s.rate, 20, 40);
+        let want = s.start ? 30 : THREE.MathUtils.clamp(19 + 1.25 * s.rate, 20, 34);
         let gap = aheadGap(s, ids);
         if (gap < 16 && !s.start) {
           const st = S((s.a + s.b) / 2); const front = Math.max(...ids.map((id) => st.byId[id].m));
@@ -457,7 +483,8 @@ export function buildShotList({ plan, sim, backedIds = [], C, world, funfair, hi
         s.lat = chooseLat(s, s.ids || ids);
         // two runners within ~1 s: swing the camera 20-30 degrees off the line so the trailing one isn't hidden
         if (!s.start && (s.ids || ids).length > 1 && closeSec(s, s.ids || ids) <= 1.1) { s.dist = Math.min(s.dist, 22); s.lat = angledLat(s, s.ids || ids); s.angled = true; }
-        s.fov = THREE.MathUtils.clamp(fovFor(Math.hypot(s.dist, s.lat), TARGET_FRAC - 0.02), 4, 30);
+        else if (!s.start) { const L = s.dist * Math.tan((15 * Math.PI) / 180), sd = Math.sign(s.lat) || 1; s.lat = world.inPark && !world.inPark(...sideAt(s, s.ids || ids, L * sd)) ? -L * sd : L * sd; } // never dead square: a touch of three-quarter
+        s.fov = THREE.MathUtils.clamp(fovFor(Math.hypot(s.dist, s.lat), TARGET_FRAC), 4, 30);
         break;
       }
       case 'chase': case 'shoulder': case 'hill': {
@@ -478,7 +505,7 @@ export function buildShotList({ plan, sim, backedIds = [], C, world, funfair, hi
       // subjects >= ~28-30% of the frame height (the nearest bigger)
       case 'hillside': {
         // low and side-on, on the downhill side: the climb runs diagonally across the frame against the sky
-        s.dist = 13; s.fov = THREE.MathUtils.clamp(Math.max(fovFor(s.dist, 0.36), deg(2 * Math.atan((spread + 6) / (2 * ASPECT * s.dist)))), 10, 44);
+        s.dist = 11; s.fov = THREE.MathUtils.clamp(Math.max(fovFor(s.dist, 0.42), deg(2 * Math.atan((spread + 6) / (2 * ASPECT * s.dist)))), 10, 44);
         const st = S((s.a + s.b) / 2), me = ids.map((id) => st.byId[id]).find(Boolean);
         if (me) { const hs = (sg) => C.heightAt(me.x - me.tz * sg * 13, me.z + me.tx * sg * 13) + (world.inPark?.(me.x - me.tz * sg * 13, me.z + me.tx * sg * 13) === false ? 50 : 0) + (world.blocked?.(me.x - me.tz * sg * 13, me.z + me.tx * sg * 13, 1) ? 50 : 0); s.side = hs(1) <= hs(-1) ? 1 : -1; }
         break;
@@ -486,13 +513,13 @@ export function buildShotList({ plan, sim, backedIds = [], C, world, funfair, hi
       case 'wide': {
         // the establishing wide: high above the lead group (the course curving away around them), still framed on the
         // runners: >= ~12% of the frame height, the group inside the central 60%
-        aerialFit(s, Math.hypot(40, 20, 34), 0.16, 37);
+        aerialFit(s, Math.hypot(34, 14, 19), 0.115, 27);
         break;
       }
       case 'high3q': { s.dist = 12; s.fov = THREE.MathUtils.clamp(Math.min(fovFor(15 + spread * 0.3, 0.3), Math.max(fovFor(15, 0.4), deg(2 * Math.atan((spread + 5) / (2 * ASPECT * 15))))), 8, 40); break; }
       case 'pack': {
         // high rear camera: the vertical angle between the rear and front runners must fit too (else the near one drops out)
-        s.dist = 18; const hz = Math.hypot(18, 6), hgt = 8;
+        s.dist = 15; const hz = Math.hypot(15, 5), hgt = 6;
         const span = deg(Math.atan(hgt / hz) - Math.atan(hgt / (hz + spread))) + deg(2 * Math.atan(2.8 / hz));
         s.fov = THREE.MathUtils.clamp(Math.max(fovFor(21 + spread * 0.5, 0.3), span * 1.1, deg(2 * Math.atan((spread * 0.35 + 6) / (2 * (21 + spread * 0.5))))), 10, 40);
         break;
@@ -500,15 +527,7 @@ export function buildShotList({ plan, sim, backedIds = [], C, world, funfair, hi
       case 'breakaway': { s.dist = 20; s.fov = 24; break; }
       case 'drone': {
         // high aerial tracking behind-and-above the group: the course shape around them, runners still readable (tags)
-        s.dist = 42; aerialFit(s, Math.hypot(42, 18, 30), 0.15, 33);
-        break;
-      }
-      // live hijinks: close on the gag's runner(s), front three-quarter / side / rear three-quarter
-      case 'gag3q': case 'gagside': case 'gagrear': {
-        const two = (s.ids || []).length > 1;
-        s.dist = s.type === 'gagside' ? 11 : 10;
-        s.fov = THREE.MathUtils.clamp(Math.max(fovFor(s.dist, 0.4), two ? deg(2 * Math.atan((spread + 5) / (2 * ASPECT * s.dist))) : 0), 8, 40);
-        s.side = gagSide(s);
+        s.dist = 22; aerialFit(s, Math.hypot(22, 9, 10.5), 0.17, 22);
         break;
       }
       case 'hilltop': { s.dist = THREE.MathUtils.clamp(Math.min(24, aheadGap(s, ids) - 5), 12, 24); s.fov = THREE.MathUtils.clamp(fovFor(s.dist, 0.36), 8, 30); break; }
@@ -605,6 +624,7 @@ export function buildShotList({ plan, sim, backedIds = [], C, world, funfair, hi
     }
     return L * best.sg;
   }
+  function sideAt(s, ids, lat) { const st = S((s.a + s.b) / 2), f = Math.max(...ids.map((id) => st.byId[id]?.m ?? 0)), q = C.sample(Math.min(5110, f + s.dist)); return [q.x + q.rx * lat, q.z + q.rz * lat]; };
   function spreadOf(s) {
     let spread = 0;
     for (let k = 0; k <= 6; k++) { const st = S(s.a + ((s.b - s.a) * k) / 6); const ms = s.ids.map((id) => st.byId[id]).filter((r) => r && !r.finished).map((r) => r.m); if (ms.length) spread = Math.max(spread, Math.max(...ms) - Math.min(...ms)); }
@@ -630,10 +650,18 @@ export function buildShotList({ plan, sim, backedIds = [], C, world, funfair, hi
     .concat([world.anchors?.hillSign, world.anchors?.lapBoard].filter(Boolean).map((g) => [g.position.x, g.position.z]))
       // the chevron A-frames on the outside of each bend (world.js)
       .concat((world.anchors?.corners || []).flatMap((c) => [-10, 0, 10].map((k) => { const q = C.sample(c.m + k), sd = c.d > 0 ? -1 : 1, o = PATH_W_HALF + 1.6; return [q.x + q.rx * o * sd, q.z + q.rz * o * sd, 12]; }))); } // (low A-frames: the sightline corridor can hide them)
-  // the side for a close hijink camera: not inside a tree / crowd, not on the uphill bank, no other runner in between
-  function gagSide(s) {
-    const along = s.type === 'gag3q' ? 0.8 : s.type === 'gagrear' ? -0.8 : 0.08, across = s.type === 'gagside' ? 1 : 0.6, d = s.dist;
-    const cost = (sg) => {
+  // one side of the action for a gag's whole storyboard (the 180-degree rule), whichever is clearest over all its shots
+  function boardSide(h, bd) {
+    const tot = (sg) => bd.shots.reduce((c, q) => {
+      if (q.set != null) return c;
+      const D2R = Math.PI / 180, az = ((q.from.az + q.to.az) / 2) * D2R;
+      return c + sideCost({ ids: q.on === 'other' && h.other ? [h.other] : [h.who, ...(q.on === 'pair' && h.other ? [h.other] : [])], a: h.atBroadcastS + q.a, b: h.atBroadcastS + q.b }, Math.cos(az), Math.sin(az), (q.from.d + q.to.d) / 2)(sg);
+    }, 0);
+    return tot(1) <= tot(-1) ? 1 : -1;
+  }
+  // how bad a camera on side sg is: inside a tree / crowd, on the uphill bank, another runner in between
+  function sideCost(s, along, across, d) {
+    return (sg) => {
       let c = 0;
       const n = Math.max(6, Math.ceil((s.b - s.a) / 0.2)); // fine steps: at the fast clock he covers ~10 m per step
       for (let k = 0; k <= n; k++) {
@@ -652,8 +680,6 @@ export function buildShotList({ plan, sim, backedIds = [], C, world, funfair, hi
       }
       return c;
     };
-    const cp = cost(1), cm = cost(-1);
-    return cp === cm ? (s.side || 1) : cp < cm ? 1 : -1;
   }
   function chooseLat(s, ids) {
     const st = S((s.a + s.b) / 2); const l = ids.map((id) => st.byId[id]).filter(Boolean);
@@ -692,10 +718,10 @@ export function createDirector({ camera, C, sim, world, funfair }) {
     v.divideScalar(Math.max(1, l.length)); v.m = m / Math.max(1, l.length);
     return v;
   }
-  // window-averaged heading: smooth through bends, no jitter
+  // window-averaged heading: smooth through bends, no jitter (never looking across a jump in the race clock)
   function smooth(ids, t, w) {
     const c = center(ids, t);
-    const a = center(ids, t - w * 1.5), b = center(ids, t + w * 1.5);
+    const a = center(ids, sim.near(t, t - w * 1.5)), b = center(ids, sim.near(t, t + w * 1.5));
     const h = new THREE.Vector3(b.x - a.x, 0, b.z - a.z);
     if (h.lengthSq() < 1e-4) { const id = ids?.[0] ?? sim.stateAt(Math.max(0, t)).order[0]; const s = sim.stateAt(Math.max(0, t)).byId[id]; h.set(s.tx, 0, s.tz); }
     h.normalize();
@@ -715,7 +741,7 @@ export function createDirector({ camera, C, sim, world, funfair }) {
   // head-on: camera on the course `dist` metres ahead of the subject (looking back at it)
   function headOn(c, dist, lat, lookH = 1.2, frontM = c.m) {
     const sm = C.sample(Math.min(mAhead(frontM, dist), 5110), undefined, tmpS);
-    const pos = new THREE.Vector3(sm.x + sm.rx * lat, sm.y + 1.35 + dist * 0.045, sm.z + sm.rz * lat);
+    const pos = new THREE.Vector3(sm.x + sm.rx * lat, sm.y + 0.95 + dist * 0.02, sm.z + sm.rz * lat); // low: they come over the horizon at us
     const look = new THREE.Vector3(c.x, c.y + lookH, c.z);
     return { pos, look };
   }
@@ -724,6 +750,7 @@ export function createDirector({ camera, C, sim, world, funfair }) {
     const fin = world.anchors.finish, start = world.anchors.start;
     let pos, look, fov = 40;
     const w = s.rate > 8 ? 2.2 : 1.2;
+    const mv = sstep(0, 1, (b - s.a) / Math.max(1, s.b - s.a)), push = 1.07 - 0.15 * mv; // every tracking shot moves: a slow push in
     switch (s.type) {
       case 'heli': {
         const u = (b - s.a) / Math.max(0.01, s.b - s.a);
@@ -741,8 +768,9 @@ export function createDirector({ camera, C, sim, world, funfair }) {
       case 'side': {
         const { c, h, r } = smooth(groupOf(s), b, w);
         const d = s.dist;
-        pos = c.clone().addScaledVector(r, s.side * d).addScaledVector(h, d * 0.12).add(up.clone().multiplyScalar(1.7 + d * 0.07));
-        look = c.clone().add(up.clone().multiplyScalar(1.15)); fov = s.fov; break;
+        const az = THREE.MathUtils.degToRad(s.fair ? 83 : 58 + 28 * mv); // the rail: from three-quarter front to square on
+        pos = c.clone().addScaledVector(r, s.side * d * Math.sin(az)).addScaledVector(h, d * Math.cos(az)).add(up.clone().multiplyScalar(s.fair ? 3.1 : 1.0 + 0.5 * mv));
+        look = c.clone().addScaledVector(h, 0.5).add(up.clone().multiplyScalar(1.2)); fov = s.fov * (s.fair ? 1 : push); break;
       }
       case 'headon': {
         const ids = groupOf(s), c = center(ids, b);
@@ -754,7 +782,7 @@ export function createDirector({ camera, C, sim, world, funfair }) {
         // a runner off the course (funfair detour): ride ahead along their real heading instead of the course
         const dv = Math.max(0, ...live.map((r) => r.div || 0));
         if (dv > 0.01) { const sm = smooth(ids, b, 1.2); const p2 = sm.c.clone().addScaledVector(sm.h, s.dist).addScaledVector(sm.r, 1.2); p2.y = sm.c.y + 1.35 + s.dist * 0.045; pos.lerp(p2, Math.min(1, dv * 1.5)); }
-        fov = s.fov; break;
+        fov = s.fov * (s.start ? 1 : push); break;
       }
       case 'chase': case 'shoulder': case 'hill': {
         // behind the rearmost subject, looking up the course past them (rear three-quarter / over-the-shoulder / low
@@ -763,12 +791,12 @@ export function createDirector({ camera, C, sim, world, funfair }) {
         const c = center(ids, b); const rear = live.length ? Math.min(...live.map((r) => r.m)) : c.m;
         const sm = C.sample(mAhead(rear, -s.dist), undefined, tmpS);
         const lat = s.type === 'shoulder' ? 1.1 : s.type === 'hill' ? 2.2 : 3.4;
-        const hgt = s.type === 'shoulder' ? 2.35 : s.type === 'hill' ? 0.75 : 2.0 + s.dist * 0.05;
+        const hgt = s.type === 'shoulder' ? 2.35 : s.type === 'hill' ? 0.6 + 0.9 * mv : 1.0 + 2.3 * mv; // (the chase starts low on their heels and cranes up to show the road)
         pos = new THREE.Vector3(sm.x + sm.rx * lat * s.side, sm.y + hgt, sm.z + sm.rz * lat * s.side);
         if (s.type === 'shoulder') { const f = C.sample(mAhead(rear, 22), undefined, {}); look = new THREE.Vector3(f.x, f.y + 1.3, f.z); }
         else if (s.type === 'hill') { const f = C.sample(mAhead(rear, 18), undefined, {}); look = new THREE.Vector3(c.x * 0.6 + f.x * 0.4, Math.max(c.y + 1.3, f.y + 0.8), c.z * 0.6 + f.z * 0.4); }
-        else look = new THREE.Vector3(c.x, c.y + 1.15, c.z);
-        fov = s.fov; break;
+        else { const f = C.sample(mAhead(c.m, 5), undefined, {}); look = new THREE.Vector3(c.x * 0.7 + f.x * 0.3, c.y + 1.25, c.z * 0.7 + f.z * 0.3); }
+        fov = s.fov * (s.type === 'chase' ? push : 1); break;
       }
       case 'high3q': case 'breakaway': case 'hilltop': {
         // in front and above: high three-quarter (battles at the slow clock), the breakaway shot looking back down the
@@ -776,7 +804,7 @@ export function createDirector({ camera, C, sim, world, funfair }) {
         const ids = groupOf(s), st = sim.stateAt(Math.max(0, b)); const live = ids.map((id) => st.byId[id]).filter((r) => r && !r.finished);
         const c = center(ids, b); const front = live.length ? Math.max(...live.map((r) => r.m)) : c.m;
         const sm = C.sample(Math.min(mAhead(front, s.dist), 5110), undefined, tmpS);
-        const lat = s.type === 'high3q' ? 7 : s.type === 'breakaway' ? 3 : 2.4, hgt = s.type === 'high3q' ? 5 : s.type === 'breakaway' ? 7.5 : 3.2;
+        const lat = s.type === 'high3q' ? 7 : s.type === 'breakaway' ? 3 : 2.4, hgt = s.type === 'high3q' ? 5.4 - 3.2 * mv : s.type === 'breakaway' ? 7.5 : 3.2;
         pos = new THREE.Vector3(sm.x + sm.rx * lat * s.side, sm.y + hgt, sm.z + sm.rz * lat * s.side);
         if (s.type === 'breakaway') { const bk = C.sample(mAhead(front, -7), undefined, {}); look = new THREE.Vector3(c.x * 0.55 + bk.x * 0.45, c.y + 0.5, c.z * 0.55 + bk.z * 0.45); }
         else look = new THREE.Vector3(c.x, c.y + 1.1, c.z);
@@ -787,14 +815,31 @@ export function createDirector({ camera, C, sim, world, funfair }) {
         const ids = groupOf(s), st = sim.stateAt(Math.max(0, b)); const live = ids.map((id) => st.byId[id]).filter((r) => r && !r.finished);
         const c = center(ids, b); const rear = live.length ? Math.min(...live.map((r) => r.m)) : c.m;
         const sm = C.sample(mAhead(rear, -s.dist), undefined, tmpS);
-        pos = new THREE.Vector3(sm.x + sm.rx * 6 * s.side, sm.y + 8, sm.z + sm.rz * 6 * s.side);
+        pos = new THREE.Vector3(sm.x + sm.rx * 5 * s.side, sm.y + 3.4 + 3.2 * mv, sm.z + sm.rz * 5 * s.side);
         look = new THREE.Vector3(c.x, c.y + 0.9, c.z); fov = s.fov; break;
       }
-      case 'gag3q': case 'gagside': case 'gagrear': {
-        const { c, h, r } = smooth(s.ids, b, Math.min(w, 2.4 / Math.max(1, s.rate || 1))); const d = s.dist; // heading over ~+-3 race s: stays square to him through bends
-        const along = s.type === 'gag3q' ? 0.8 : s.type === 'gagrear' ? -0.8 : 0.08, across = s.type === 'gagside' ? 1 : 0.6;
-        pos = c.clone().addScaledVector(h, d * along).addScaledVector(r, s.side * d * across).add(up.clone().multiplyScalar(1.45 + d * 0.04));
-        look = c.clone().addScaledVector(h, s.lookAhead || 0).add(up.clone().multiplyScalar(1.15)); fov = s.fov; break;
+      case 'gagrig': {
+        // carried along with the runner(s): an eased move from one pose to the next (hijinks/boards.js)
+        const { q } = s, k = sstep(0, 1, (b - s.u0) / Math.max(0.01, s.u1 - s.u0));
+        const v = (n, d) => { const x = q.from[n] ?? d; return x + ((q.to[n] ?? x) - x) * k; };
+        const { c, h, r } = smooth(s.ids, b, 0.45); const d = v('d', 8), az = THREE.MathUtils.degToRad(v('az', 80));
+        pos = c.clone().addScaledVector(h, d * Math.cos(az)).addScaledVector(r, s.side * d * Math.sin(az)); pos.y = c.y + v('h', 1.2);
+        look = c.clone().addScaledVector(h, v('la', 0)); look.y = c.y + v('lu', 1.15);
+        fov = fovFor(d, v('frac', 0.4));
+        if (s.ids.length > 1) { // both of them, however far apart they get
+          const st = sim.stateAt(Math.max(0, b)), l = s.ids.map((id) => st.byId[id]).filter(Boolean), sp = l.length > 1 ? Math.hypot(l[0].x - l[1].x, l[0].z - l[1].z) : 0;
+          fov = Math.max(fov, deg(2 * Math.atan((sp * (0.25 + 0.75 * Math.sin(az)) + 3) / (2 * ASPECT * d))));
+        }
+        fov = Math.min(fov, 62); break;
+      }
+      case 'gagset': {
+        // standing where the trouble is, looking back up the course over it at whoever is about to meet it
+        const { q } = s, at = s.h.atBroadcastS, st1 = sim.stateAt(at + q.set).byId[s.who], me = sim.stateAt(Math.max(0, b)).byId[s.who];
+        const sm = C.sample(Math.min(mAhead(st1.m, q.al), 5110), undefined, tmpS);
+        pos = new THREE.Vector3(sm.x + sm.rx * q.ac * s.side, sm.y + 0.16 + q.h, sm.z + sm.rz * q.ac * s.side);
+        const k = sstep(0, 1, (b - s.u0) / Math.max(0.01, s.u1 - s.u0));
+        look = new THREE.Vector3(st1.x, st1.y + q.lu, st1.z).lerp(new THREE.Vector3(me.x, me.y + 1.1, me.z), q.mix);
+        fov = q.fov + (q.fov1 - q.fov) * k; s.noLift = true; break;
       }
       case 'hillside': {
         // low side-on on the climb: the camera just above the grass, looking slightly up so the slope reads against the sky
@@ -805,8 +850,8 @@ export function createDirector({ camera, C, sim, world, funfair }) {
       case 'wide': {
         // establishing wide: high behind-and-beside the whole field, the course shape around it
         const { c, h, r } = smooth(groupOf(s), b, 3);
-        pos = c.clone().addScaledVector(h, -40).addScaledVector(r, (s.side || 1) * 20).add(up.clone().multiplyScalar(34));
-        look = c.clone().add(up.clone().multiplyScalar(0.9)); fov = s.fov; break;
+        pos = c.clone().addScaledVector(h, -34).addScaledVector(r, (s.side || 1) * (20 - 12 * mv)).add(up.clone().multiplyScalar(15 + 6 * mv));
+        look = c.clone().addScaledVector(h, 9).add(up.clone().multiplyScalar(1.4)); fov = s.fov; break; // (rising: the park opens up beyond them)
       }
       case 'linecam': {
         // close finish: low side-on on the line's extension (the photo-finish camera's side), panning with the leading
@@ -827,7 +872,7 @@ export function createDirector({ camera, C, sim, world, funfair }) {
         const st = sim.stateAt(Math.max(0, b));
         const ids = s.groups ? s.groups.find((g) => g.some((id) => !st.byId[id]?.finished || b - (sim.byId[id]?.finishB ?? -9) < 1.2)) || s.groups.at(-1) : groupOf(s);
         const live = ids.map((id) => st.byId[id]).filter((r) => r && !r.finished);
-        const c = center(ids, b + 0.3); // (aimed a beat ahead: the smoothed pan then sits on them instead of trailing)
+        const c = center(ids, sim.near(b, b + 0.3)); // (aimed a beat ahead: the smoothed pan then sits on them instead of trailing)
         pos = new THREE.Vector3(s.cam.x, s.cam.y, s.cam.z);
         look = new THREE.Vector3(c.x, c.y + 1.1, c.z);
         const d = Math.max(4, pos.distanceTo(look));
@@ -838,8 +883,9 @@ export function createDirector({ camera, C, sim, world, funfair }) {
       }
       case 'drone': {
         const { c, h, r } = smooth(groupOf(s), b, 2.4);
-        pos = c.clone().addScaledVector(h, -s.dist).addScaledVector(r, (s.side || 1) * 18).add(up.clone().multiplyScalar(30));
-        look = c.clone().addScaledVector(h, 2).add(up.clone().multiplyScalar(0.9)); fov = s.fov; break;
+        const oa = THREE.MathUtils.degToRad(155 - 42 * mv), od = s.dist * 1.08; // a slow orbit from behind them round to the shoulder
+        pos = c.clone().addScaledVector(h, od * Math.cos(oa)).addScaledVector(r, (s.side || 1) * od * Math.sin(oa)).add(up.clone().multiplyScalar(11 - 2.5 * mv));
+        look = c.clone().addScaledVector(h, 3).add(up.clone().multiplyScalar(1.6)); fov = s.fov; break;
       }
       case 'cutaway': {
         // locked-off camera across the path from the feature (crowd / lap board), the runners about to run through
@@ -923,8 +969,20 @@ export function createDirector({ camera, C, sim, world, funfair }) {
     }
     return T;
   }
-  function update(b, dt, shots) {
-    const s = shots.find((x) => b >= x.a && b < x.b) || shots.at(-1);
+  // the operator: handheld breathing (constant on screen whatever the lens), a little bank into the bends, knocks and jolts
+  let opT = 0, bank = 0, lastYaw = null; const eul = new THREE.Euler(0, 0, 0, 'YXZ'), qo = new THREE.Quaternion();
+  const STILL = new Set(['linecam', 'heli', 'startgo', 'celebrate']);
+  function operate(s, quat, fov, dt, cut, shake) {
+    opT += dt; const f = THREE.MathUtils.degToRad(fov), hand = STILL.has(s.type) ? 0.25 : s.type === 'fixed' || s.type === 'gagset' ? 0.6 : 1;
+    eul.setFromQuaternion(quat); const yaw = eul.y; let dy = lastYaw == null || cut ? 0 : yaw - lastYaw; lastYaw = yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    const want = dt > 0 && !STILL.has(s.type) && s.type !== 'fixed' && s.type !== 'gagset' ? THREE.MathUtils.clamp((dy / dt) * 0.09, -0.05, 0.05) : 0;
+    bank = cut ? 0 : bank + (want - bank) * (1 - Math.exp(-2 * dt));
+    const n = (a, p) => Math.sin(opT * a + p) + 0.6 * Math.sin(opT * a * 2.17 + p * 1.7), k = f * 0.0045 * hand, j = shake || 0;
+    eul.set(k * n(1.3, 0.4) + f * j * Math.sin(opT * 61), k * n(1.05, 2.1) + f * j * Math.sin(opT * 53 + 1), bank + k * 0.5 * n(0.8, 4) + j * 0.25 * Math.sin(opT * 47));
+    return qo.setFromEuler(eul).premultiply(quat);
+  }
+  function update(b, dt, shots, { shake = 0 } = {}) {
+    const s = shots.find((x) => b >= x.a && b < x.b) || shots.find((x) => x.a > b) || shots.at(-1);
     let cut = false;
     if (s !== shot) {
       const hard = hardNext || !!s.hard;
@@ -958,7 +1016,7 @@ export function createDirector({ camera, C, sim, world, funfair }) {
       }
     }
     cam.pos.copy(T.pos); cam.look.copy(T.look);
-    camera.position.copy(pos); camera.quaternion.copy(quat);
+    camera.position.copy(pos); camera.quaternion.copy(operate(s, quat, fov, dt, cut, shake));
     if (Math.abs(camera.fov - fov) > 0.001) { camera.fov = fov; camera.updateProjectionMatrix(); }
     return { shot: s, cut };
   }
@@ -971,4 +1029,4 @@ export function createDirector({ camera, C, sim, world, funfair }) {
 export function easeInOut(t) { return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }
 export const WIDE_SHOTS = new Set(['drone', 'heli', 'wide']);
 // tracking shots in which runners are framed big (name tags + PiP map apply)
-export const TRACK_SHOTS = new Set(['linecam', 'hillside', 'wide', 'side', 'headon', 'chase', 'shoulder', 'hill', 'hilltop', 'high3q', 'breakaway', 'pack', 'fixed', 'drone', 'gag3q', 'gagside', 'gagrear', 'finishcam', 'placecam']);
+export const TRACK_SHOTS = new Set(['linecam', 'hillside', 'wide', 'side', 'headon', 'chase', 'shoulder', 'hill', 'hilltop', 'high3q', 'breakaway', 'pack', 'fixed', 'drone', 'gagrig', 'gagset', 'finishcam', 'placecam']);

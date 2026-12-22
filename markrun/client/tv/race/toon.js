@@ -1,14 +1,27 @@
 // Toon materials + inverted-hull outlines (screen-space width, shared by everything in the race view).
 import * as THREE from 'three';
 
+// ---- the light: cool shade, warm sun and a thin rim of sky light round every silhouette ----
+// (three's toon shader reads only the red channel of the ramp; ours is a colour ramp, and the rim is added at the end)
+export const rimUniforms = { uRim: { value: new THREE.Color(0.55, 0.7, 1.0) }, uRimK: { value: 0.34 } };
+THREE.ShaderChunk.gradientmap_pars_fragment = THREE.ShaderChunk.gradientmap_pars_fragment.replace('return vec3( texture2D( gradientMap, coord ).r );', 'return texture2D( gradientMap, coord ).rgb;');
+THREE.ShaderLib.toon.uniforms.uRim = rimUniforms.uRim; THREE.ShaderLib.toon.uniforms.uRimK = rimUniforms.uRimK;
+THREE.ShaderLib.toon.fragmentShader = THREE.ShaderLib.toon.fragmentShader
+  .replace('uniform vec3 diffuse;', 'uniform vec3 diffuse; uniform vec3 uRim; uniform float uRimK;')
+  .replace('#include <opaque_fragment>', `{ vec3 upV = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz); float up = dot(normal, upV);
+      float rim = smoothstep(0.52, 0.9, 1.0 - abs(dot(normal, normalize(vViewPosition)))) * (1.0 - smoothstep(0.7, 0.9, up)) * (0.35 + 0.65 * smoothstep(-0.5, 0.5, up));
+      outgoingLight += uRim * uRimK * rim * (0.25 + diffuseColor.rgb); }
+    #include <opaque_fragment>`);
+
 let _grad = null;
 export function gradientMap() {
   if (_grad) return _grad;
-  const steps = [118, 172, 228, 255];
-  const data = new Uint8Array(steps.length * 4);
-  steps.forEach((v, i) => data.set([v, v, v, 255], i * 4));
-  _grad = new THREE.DataTexture(data, steps.length, 1, THREE.RGBAFormat);
-  _grad.minFilter = _grad.magFilter = THREE.NearestFilter;
+  // four tones with a hair of softness between them (a hard step crawls on moving limbs)
+  const steps = [[0, [66, 78, 128]], [0.46, [66, 78, 128]], [0.5, [150, 156, 184]], [0.63, [150, 156, 184]], [0.67, [226, 222, 220]], [0.84, [226, 222, 220]], [0.88, [255, 252, 244]], [1, [255, 252, 244]]];
+  const N = 256, data = new Uint8Array(N * 4);
+  for (let i = 0; i < N; i++) { const x = i / (N - 1); let k = 0; while (k < steps.length - 2 && x > steps[k + 1][0]) k++; const [x0, a] = steps[k], [x1, c] = steps[k + 1], t = Math.max(0, Math.min(1, (x - x0) / Math.max(1e-6, x1 - x0))); data.set([a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t, a[2] + (c[2] - a[2]) * t, 255], i * 4); }
+  _grad = new THREE.DataTexture(data, N, 1, THREE.RGBAFormat);
+  _grad.minFilter = _grad.magFilter = THREE.LinearFilter;
   _grad.generateMipmaps = false;
   _grad.needsUpdate = true;
   return _grad;
@@ -61,6 +74,7 @@ export function outlineMaterial(widthPx = 3, color = 0x1a1420, refDist = 14) {
       uniform vec3 uColor;
       #include <fog_pars_fragment>
       void main() { gl_FragColor = vec4(uColor, 1.0);
+        #include <colorspace_fragment>
         #include <fog_fragment>
       }`,
     side: THREE.BackSide,
