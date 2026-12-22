@@ -671,7 +671,7 @@ body.newsdesk-on #next-hint { bottom: 102px; }
 .rvc-top { position: relative; flex: none; display: flex; align-items: center; gap: 18px; padding: 8px 26px 8px 14px; background: var(--c1); border-bottom: 5px solid var(--ink); color: #fff; }
 .rvc-top .rp { width: 84px; height: 84px; flex: none; }
 .rvc-top .rp svg { width: 100%; height: 100%; }
-.rvc-top .nm { flex: 1; min-width: 0; max-width: 620px; font-family: var(--font-display); font-size: 38px; text-shadow: 0 3px 0 var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rvc-top .nm { flex: 1; min-width: 0; max-width: 620px; font-family: var(--font-display); font-size: 38px; -webkit-text-stroke: 6px var(--ink); paint-order: stroke fill; text-shadow: 0 3px 0 var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rvc-top .pl { font-size: 62px; }
 .rvc-body { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 8px 46px 14px; text-align: center; }
 .rvc-body > * { flex: none; }
@@ -680,11 +680,11 @@ body.newsdesk-on #next-hint { bottom: 102px; }
 .rvc-body .big.strava { color: var(--ink); }
 .rvc-body .big.punchy { color: var(--panel-deep); }
 .rvc-body .sub2 { font-size: 28px; font-weight: 900; color: #4a5080; max-width: 1100px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rvc-body .ctx { font-size: 29px; font-weight: 800; line-height: 1.2; max-width: 1150px; color: var(--ink); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.rvc-body .ctx { font-size: 27px; font-weight: 800; line-height: 1.2; max-width: 1170px; text-wrap: balance; color: var(--ink); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .rvc-body .badges { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 2px; }
 .rvc-body .bd { display: inline-flex; align-items: center; gap: 8px; padding: 4px 14px; border: 4px solid var(--ink); border-radius: 14px; background: var(--cream); font-family: var(--font-display); font-size: 26px; box-shadow: 0 4px 0 var(--ink); white-space: nowrap; }
 .rvc-body .bd i { font-style: normal; font-family: var(--emoji); font-size: 30px; }
-.rvc-body .bd.time { background: var(--sun); }
+.rvc-body .bd.time { background: var(--sun); color: var(--ink); -webkit-text-stroke: 0; text-shadow: none; }
 .rvc-body .bd.rank { background: #e8edff; }
 .rvc-body .bd.rank.top { background: var(--grass); color: #fff; }
 .rvc-body .bd.rank.low { background: #ffd9dc; }
@@ -778,10 +778,10 @@ body.phase-RACE #next-hint { bottom: 170px; }
 .rvs-b { transform: rotateY(180deg); background: #fff; color: var(--ink); display: flex; flex-direction: column; text-align: center; }
 .rvs-b .tp { display: flex; align-items: center; gap: 10px; padding: 3px 14px 3px 8px; background: var(--c1); border-bottom: 5px solid var(--ink); color: #fff; }
 .rvs-b .tp .rp { width: 60px; height: 60px; } .rvs-b .tp .rp svg { width: 100%; height: 100%; display: block; }
-.rvs-b .tp .nm { flex: 1; text-align: left; font-family: var(--font-display); font-size: 29px; white-space: nowrap; text-shadow: 0 3px 0 var(--ink); }
+.rvs-b .tp .nm { flex: 1; text-align: left; font-family: var(--font-display); font-size: 29px; white-space: nowrap; -webkit-text-stroke: 5px var(--ink); paint-order: stroke fill; text-shadow: 0 3px 0 var(--ink); }
 .rvs-b .tp .ordinal { font-size: 46px; }
 .rvs-b .t { flex: 1; min-height: 0; display: grid; place-items: center; padding: 4px 16px; font-family: var(--font-display); line-height: 1.08; }
-.rvs-b .dt { font-size: 25px; font-weight: 900; color: #4a5080; white-space: nowrap; } .rvs-b .dt b { color: var(--ink); font-size: 32px; margin-left: 8px; }
+.rvs-b .dt { font-size: 25px; font-weight: 900; color: #4a5080; white-space: nowrap; } .rvs-b .dt b { color: var(--ink); font-size: 34px; margin-left: 10px; -webkit-text-stroke: 0; text-shadow: none; }
 .rvs-b .bg, .rvs-b .mt { margin: 8px auto 12px; padding: 3px 16px; border: 4px solid var(--ink); border-radius: 12px; background: #e8edff; font-family: var(--font-display); font-size: 24px; white-space: nowrap; }
 .rvs-b .bg.top, .rvs-b .mt.useful { background: #a8f0c8; } .rvs-b .bg.low, .rvs-b .mt.red_herring { background: #ffd0d4; } .rvs-b .bg.pb { background: var(--tomato); color: #fff; }
 

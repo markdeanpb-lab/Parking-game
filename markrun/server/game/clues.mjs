@@ -172,7 +172,7 @@ const DECISIVE = {
       bottom: ['Everyone else has been quicker lately.', 'The form book is not his friend.', 'Lately he has been the slowcoach.'] },
     said: { top: 'came in with the best form here', bottom: 'came in with the worst form here' }, keys: ['recent_finsbury_form'] },
   field_long: {
-    head: { bottom: (f) => `Shortest long run here: ${km(f.longest_run_14d?.km ?? 0)} km` },
+    head: { bottom: (f) => (f.longest_run_14d?.km ? `Shortest long run here: ${km(f.longest_run_14d.km)} km` : 'Not one run in the last fortnight') },
     kick: { bottom: ['Every rival has gone further lately.', 'No endurance in the bank, then.', 'The others have all gone long.'] },
     said: { bottom: 'had the shortest long run here' }, keys: ['longest_run_14d'] },
 };

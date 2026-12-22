@@ -1194,6 +1194,7 @@ function raceScreen(st) {
     roarEl.classList.remove('closed');
     roarEl.innerHTML = S.players.map((p, i) => `<div class="roar ${i % 2 ? 'r' : 'l'}" style="--pc:${esc(p.avatar.colour)};--k:${Math.floor(i / 2)}" data-pid="${p.id}"><div class="tube"><i></i></div><span class="av">${avatarHtml(p.avatar, 78)}</span></div>`).join('') + '<div class="roar-h outlined">MASH YOUR PHONES!</div>';
     audio.play('crowd', { dur: 8, peak: 0.4 });
+    tok.timers.push(setTimeout(() => roarEl.querySelector('.roar-h')?.remove(), T(2600))); // then the runners have the screen to themselves
   }
   roarHandler = (taps) => { roarTaps = { ...taps }; if (roarState === 'open' && Math.random() < 0.25) audio.play('tick'); };
   function liveShow(v) {
@@ -1386,7 +1387,7 @@ function resultsScreen(st) {
       const r = runnerById(round, f.runnerId);
       return `<div class="orow panel slant ${f.place === 1 ? 'first' : ''}" style="${f.place === 1 ? '' : `background:${esc(r?.colour?.primary || '#2a62e0')}`}"><div class="unslant" style="display:flex;align-items:center;gap:26px;width:100%">
         ${ordinalHtml(f.place)}<div class="rp">${r ? portrait(r, 100) : ''}</div>
-        <div class="nm ${f.place === 1 ? '' : 'outlined white thin'}">${esc(r?.nickname || f.runnerId)}${res.favouriteId === f.runnerId ? ' <span class="fav">FAV</span>' : ''}</div>
+        <div class="nm ${f.place === 1 ? '' : 'outlined white thin'}"${(r?.nickname || '').length > (res.favouriteId === f.runnerId ? 11 : 14) ? ` style="font-size:${r.nickname.length > 17 ? 31 : 36}px"` : ''}>${esc(r?.nickname || f.runnerId)}${res.favouriteId === f.runnerId ? ' <span class="fav">FAV</span>' : ''}</div>
         <div class="bk">${backersFor(f.runnerId, s).join('')}</div>
         <div class="tm"><span class="num">${esc(f.timeText || fmtTime(f.officialS))}</span>${f.place > 1 && f.gapS != null ? `<span class="gap">+${Math.round(f.gapS)}s</span>` : ''}</div></div></div>`;
     });
@@ -1415,6 +1416,10 @@ function resultsScreen(st) {
     root.innerHTML = head('WHO WERE THEY REALLY?')
       + `<div class="rvx-spot">${revealCardHtml(win)}</div><div class="rvs-row" style="--n:${Math.max(1, n - 1)}">${order.slice(1).map((rid) => miniCardHtml(revealModel(s0, rid))).join('')}</div>`;
     const minis = $$('.rvs', root), card = $('.rvc', root);
+    // long Strava titles: shrink the headline until the whole card fits
+    const body = $('.rvc-body', card), big = $('.big', body);
+    const used = () => [...body.children].reduce((h, c) => h + c.offsetHeight + 10, 24);
+    for (let px = parseFloat(big.style.fontSize); px > 34 && used() > body.clientHeight; px -= 3) big.style.fontSize = `${px - 3}px`;
     card.classList.add('winner');
     await sleepT(900, t);
     for (let i = n - 1; i >= 1; i--) {

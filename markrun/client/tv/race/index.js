@@ -240,7 +240,7 @@ export function createRaceView(container, opts = {}) {
   // ---------- name tags / HUD state ----------
   const proj = new THREE.Vector3();
   let _rects = null, _rectsAt = -1;
-  const hudRects = () => { if (_rectsAt !== wall || !_rects) { const cr = canvas.getBoundingClientRect(); _rects = [...hud.root.querySelectorAll('.mr-tower, .mr-map, .mr-top'), ...document.querySelectorAll('.callp:not(.out) .cq')].filter((e) => !hud.root.classList.contains('mr-dim') && !(hud.root.classList.contains('mr-dimtop') && !e.classList.contains('mr-map')) && !(e.classList.contains('mr-map') && hud.root.classList.contains('mr-nomap'))).map((e) => {
+  const hudRects = () => { if (_rectsAt !== wall || !_rects) { const cr = canvas.getBoundingClientRect(); _rects = [...hud.root.querySelectorAll('.mr-tower, .mr-map, .mr-top'), ...document.querySelectorAll('.callp:not(.out) .cq, .roar-h')].filter((e) => !hud.root.classList.contains('mr-dim') && !(hud.root.classList.contains('mr-dimtop') && !e.classList.contains('mr-map')) && !(e.classList.contains('mr-map') && hud.root.classList.contains('mr-nomap'))).map((e) => {
         const r = e.getBoundingClientRect(); let right = r.right, bottom = r.bottom;
         return { left: r.left - cr.left, right: right - cr.left, top: r.top - cr.top, bottom: bottom - cr.top };
       }); _rectsAt = wall; } return _rects; };
@@ -480,6 +480,8 @@ export function createRaceView(container, opts = {}) {
         // changing hands (that one gets LEAD CHANGE), doesn't repeat it
         const pair = [e.by, e.on].sort().join('|'), at = e.broadcastS ?? b;
         if ((plan.events || []).some((x) => x.type === 'lead_change' && Math.abs((x.broadcastS ?? -9) - at) < 0.3 && x.to === e.by)) return null;
+        // a hijink that causes this pass has its own caption for it
+        if ((plan.hijinks || []).some((x) => x.consequence && (x.who === e.by || x.who === e.on) && at > (x.telegraphAtBroadcastS ?? 1e9) && at < (x.untilBroadcastS ?? -1) + 1)) return null;
         if (at - (pairBanner[pair] ?? -99) < 12) { pairBanner[pair] = at; return null; }
         pairBanner[pair] = at;
       }
@@ -623,10 +625,10 @@ export function createRaceView(container, opts = {}) {
   // ---------- podium ----------
   function clearPodium() { if (podium) { podium.dispose(); podium = null; } }
   function showPodium(results, { card } = {}) {
-    mode = 'podium'; hud.setDim(true); hud.clearBanner(); introState = null; hud.titleCard(false); hud.market(false); marketT = null; paused = false; canvas.style.filter = ''; hud.photo(false);
+    mode = 'podium'; hij.reset?.(); hud.setDim(true); hud.clearBanner(); introState = null; hud.titleCard(false); hud.market(false); marketT = null; paused = false; canvas.style.filter = ''; hud.photo(false);
     clearPodium();
     const order = results?.finishOrder?.length ? [...results.finishOrder].sort((a, b) => a.place - b.place) : (sim?.finishOrder || ids).map((id, i) => ({ runnerId: id, place: i + 1, officialS: sim?.byId[id].officialS ?? 0, timeText: sim ? fmtTime(sim.byId[id].officialS) : '' }));
-    podium = buildPodium(scene, C, world, runners, order, { camera, offsetX: (card ?? opts.podiumCard) !== false ? 5.7 : 0 });
+    podium = buildPodium(scene, C, world, runners, order, { camera, offsetX: opts.podiumOffset ?? 3.9 });
     if ((card ?? opts.podiumCard) !== false) hud.results(order.map((o) => ({ place: o.place, nickname: pubById[o.runnerId]?.nickname || o.runnerId, colour: pubById[o.runnerId]?.colour.primary || '#888', timeText: o.timeText || fmtTime(o.officialS) })));
   }
 

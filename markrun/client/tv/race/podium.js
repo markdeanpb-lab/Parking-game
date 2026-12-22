@@ -73,7 +73,7 @@ export function buildPodium(scene, C, world, runners, order, { camera, offsetX =
     conf.instanceMatrix.needsUpdate = true;
     // slow arc in front of the podium
     const a = Math.sin(t * 0.18) * 0.4;
-    const dist = 15 - Math.min(2.5, t * 0.2);
+    const dist = 16.5 - Math.min(1.5, t * 0.2);
     const off = new THREE.Vector3(Math.sin(a) * dist, 3.0 + Math.sin(t * 0.3) * 0.3, Math.cos(a) * dist).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
     camera.position.copy(center).add(off);
     // frame the podium left of centre (the results card lives on the right)

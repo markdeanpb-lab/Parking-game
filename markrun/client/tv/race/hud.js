@@ -180,7 +180,7 @@ export function createHud(container, { runners, backedBy = {}, players = [], cou
   for (const r of runners) {
     const row = document.createElement('div'); row.className = 'mr-row off snap';
     row.style.setProperty('--rc', r.colour.primary);
-    row.style.setProperty('--fs', Math.min(1.5, 19.2 / Math.max(8, shortOf(r).length)).toFixed(2));
+    row.style.setProperty('--fs', Math.min(1.5, 16.6 / Math.max(8, shortOf(r).length)).toFixed(2));
     row.innerHTML = `<div class="mr-card"><span class="mr-chip">${face(r, 80)}<span class="mr-pos mr-num">1</span></span><div class="mr-col"><div class="mr-name">${esc(shortOf(r))}</div><div class="mr-sub"><span class="mr-avs"></span><span class="mr-gap"></span></div></div></div>`;
     tower.appendChild(row); rows[r.id] = { el: row, pos: row.querySelector('.mr-pos'), gap: row.querySelector('.mr-gap'), last: '', shown: false, y: 0 };
     const tag = document.createElement('div'); tag.className = 'mr-tag';

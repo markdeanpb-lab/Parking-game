@@ -63,7 +63,7 @@ function palette(vis) {
     case 'rain':
       Object.assign(P, { sky: [0x6f7f95, 0x9eabbb, 0xc9d0d8], fog: [0xb4bec9, 140, 1300], hemi: [0xd6dee8, 0x6d8a6a, 1.55], sun: [0xe8eef8, 0.85], wet: 1, puddles: true, path: 0xb8c2d8,
         cloud: [0xd9dee6, 0x55606e, 0.45], cloudScale: 1.6, particles: { kind: 0, n: 1800, vel: [0.6, -15, 0.3], sway: 0, size: 0.04, cols: [0xdfeaff] } });
-      P.grass = P.grass.map((v) => v * 0.92);
+      P.grass = P.grass.map((v) => v * 0.92); P.frost *= 0.15;
       break;
     case 'fog':
       Object.assign(P, { sky: [0xc9d3dc, 0xdfe5ea, 0xeef1f3], fog: [0xe4e9ed, 22, 230], hemi: [0xf0f4f8, 0x8a9a88, 1.6], sun: [0xfff6e8, 1.1], cloudScale: 0.001 });

@@ -113,7 +113,7 @@ export function createRound({ hist, sess = null, players = [], roundNumber = 1, 
   const shapeOf = (decs) => {
     const s = [...decs].sort((a, b) => a - b);
     const fav = s[0], out = s.at(-1);
-    return (fav >= 2.5 && fav <= 3.5 ? 1 : -Math.abs(Math.log(fav / 3))) + (out >= 11 ? 1 : out / 11 - 1);
+    return (fav >= 2.5 && fav <= 3.5 ? 1 : -Math.abs(Math.log(fav / 3))) + (out < 9 ? out / 9 - 1 : out <= 18 ? 1 : 1 - 1.6 * Math.log(out / 18)); // the outsider: long enough to cheer, short enough to win
   };
   // decisive clues: one public every round; a second, private one in most rounds, for the player whose turn it is
   // (alternates through the session so both players get the same number of private key clues)

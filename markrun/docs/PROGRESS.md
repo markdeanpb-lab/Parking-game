@@ -130,3 +130,12 @@
   - The music is unheard by a human.
   - A reveal subtitle can linger from the previous card.
   - The player-text rewrite is deferred by the user; `content/MARKRUN_TEXT.txt` and the import tool are ready.
+
+
+## Iteration 6: full review and polish (December 2026)
+- **Race:** live hijinks in every race, UH OH phone calls (+25pp), the final-straight roar (+50pp), prank costumes, one declutter pass on the HUD (bottom bar of runners and purses), names that lift clear of each other instead of shrinking, painted turf and route markings, frosty winters, quality that adapts to the computer.
+- **Screens:** new betting table, face-off cards, podium with results on the right, pay day, reveal on one screen, tug-of-war standings, tidier finale.
+- **Words:** clue headlines, kickers and tipsters rewritten by hand; no hedged "X, or Y?" clues; no two clues about the same outing.
+- **Balance:** the field picker now prefers an outsider at about 8/1 to 17/1. Over 1,280 simulated races the longest-priced runner wins 4.6% (was 2.7%), median 16/1 (was 33/1). It reads public prices only.
+- **Removed:** the pausing cutscenes, the memory-moment questions and their dead code and styles. Sections above that mention them are history.
+- **Not verified by a person or on real hardware:** comic timing and sound, frame rate, voice speed, and itch.io itself with two real phones.

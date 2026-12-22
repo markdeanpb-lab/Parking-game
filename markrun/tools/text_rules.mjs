@@ -111,8 +111,8 @@ export const SECTIONS = [
   { prefix: 'TAG', title: 'RUNNERS: Taglines', match: inFile('server/game/characters.mjs', 'TAGLINES') },
   { prefix: 'PER', title: 'RUNNERS: Personalities and announcer intro lines', match: inFile('server/game/characters.mjs', 'PERSONALITIES', 'PALETTE', 'introLine') },
   // ---- clues ----
-  { prefix: 'HDL', title: 'CLUES: Headlines (the short first line of a clue)', match: (u) => inFile('server/game/headlines.mjs')(u) && !['FALLBACK_KICK', 'kickerFrom'].includes(u.decl) },
-  { prefix: 'KCK', title: 'CLUES: Fallback kickers (the joke line when a template has none)', match: inFile('server/game/headlines.mjs', 'FALLBACK_KICK', 'kickerFrom') },
+  { prefix: 'HDL', title: 'CLUES: Headlines (the short first line of a clue)', match: inFile('server/game/headlines.mjs') },
+  { prefix: 'KCK', title: 'CLUES: Kickers (the joke line under a headline)', match: inFile('server/game/kickers.mjs') },
   { prefix: 'CLC', title: 'CLUES: Category labels', match: inFile('server/game/clues.mjs', 'CATEGORY_LABEL') },
   { prefix: 'CLU', title: 'CLUES: Clue templates (all styles: fact, hedge, gossip) and the short "said" phrases the commentators quote back', match: (u) => (u.file === 'server/game/clues.mjs' && !['OPINIONS', 'VOICE'].includes(u.decl)) || (u.file === 'server/game/round.mjs' && u.fns.includes('createRound') && !/UNDERDOG|One win bet|HOT TIP|Player 1/.test(u.text) && u.key !== 'notice') },
   { prefix: 'TIP', title: 'CLUES: Tipster lines (Jeff and Pam tipping or slating a runner)', match: inFile('server/game/clues.mjs', 'OPINIONS', 'VOICE') },
