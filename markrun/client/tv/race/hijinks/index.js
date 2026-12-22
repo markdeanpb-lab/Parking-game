@@ -22,7 +22,7 @@ body.callui .mrh-warn{display:none}
 .mrh-chip b{display:inline-flex;align-items:center;justify-content:center;width:1.25em;height:1.25em;border-radius:50%;margin-right:.35em;border:calc(${u0}*.2) solid #14183c;vertical-align:-.2em;font-size:.85em;animation:mrhflash .4s steps(2) 5}
 .mrh-chip small{font-size:.62em;opacity:.95;margin-left:.45em}
 @keyframes mrhflash{50%{transform:scale(1.35)}}
-.mrh-warn{position:absolute;left:50%;top:calc(${u0}*1.2);transform:translateX(-50%) translateY(-140%);transition:transform .3s cubic-bezier(.3,1.5,.5,1);display:flex;align-items:center;gap:calc(${u0}*.7);
+.mrh-warn{position:absolute;left:50%;top:calc(${u0}*1.2);transform:translateX(-50%) translateY(-260%);transition:transform .3s cubic-bezier(.3,1.5,.5,1);display:flex;align-items:center;gap:calc(${u0}*.7);
   background:#14183c;color:#ffd23f;border:calc(${u0}*.25) solid #ffd23f;border-radius:calc(${u0}*1);padding:calc(${u0}*.3) calc(${u0}*1.2) calc(${u0}*.35) calc(${u0}*.6);
   font-family:var(--font-display,"Lilita One","Arial Black",sans-serif);font-size:calc(${u0}*2.1);pointer-events:none;z-index:5;white-space:nowrap;box-shadow:0 calc(${u0}*.4) 0 rgba(0,0,0,.35)}
 .mrh-warn.on{transform:translateX(-50%)}

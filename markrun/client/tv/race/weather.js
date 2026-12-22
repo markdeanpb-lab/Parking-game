@@ -44,7 +44,7 @@ function palette(vis) {
   switch (vis.season) {
     case 'winter':
       Object.assign(P, { sky: [0x5d9ee8, 0xbcdcf4, 0xf2f8ff], fog: [0xe2eef8, 380, 2400], hemi: [0xe6f0ff, 0x8aa0b0, 1.5], sun: [0xffe7c4, 1.75], sunDir: [-0.7, 0.42, 0.45],
-        grass: [0.86, 0.95, 0.9], frost: 0.62, crowns: [0x2f7f52, 0x3a8a5c, 0x2a6e4a, 0xdfeef2, 0xc8dde6], tuft: 0x9fc9b4, far: [0xdfe8ea, 0xe3ebee], breath: true, cloud: [0xffffff, 0x8aa3c0, 0.45] });
+        grass: [0.84, 1.0, 0.98], frost: 0.72, crowns: [0x2f7f52, 0x3a8a5c, 0x2a6e4a, 0xdfeef2, 0xc8dde6], tuft: 0x9fc9b4, far: [0xdfe8ea, 0xe3ebee], breath: true, cloud: [0xffffff, 0x8aa3c0, 0.45] });
       break;
     case 'summer':
       Object.assign(P, { sky: [0x1a78ff, 0x6cc4ff, 0xfff1d6], fog: [0xfff0d8, 800, 3600], hemi: [0xfff4dc, 0x9ac060, 1.5], sun: [0xffe9b8, 2.75], sunDir: [-0.35, 0.9, 0.3],

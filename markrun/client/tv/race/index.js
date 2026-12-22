@@ -240,7 +240,7 @@ export function createRaceView(container, opts = {}) {
   // ---------- name tags / HUD state ----------
   const proj = new THREE.Vector3();
   let _rects = null, _rectsAt = -1;
-  const hudRects = () => { if (_rectsAt !== wall || !_rects) { const cr = canvas.getBoundingClientRect(); _rects = [...hud.root.querySelectorAll('.mr-tower, .mr-map, .mr-top')].filter((e) => !hud.root.classList.contains('mr-dim') && !(hud.root.classList.contains('mr-dimtop') && !e.classList.contains('mr-map')) && !(e.classList.contains('mr-map') && hud.root.classList.contains('mr-nomap'))).map((e) => {
+  const hudRects = () => { if (_rectsAt !== wall || !_rects) { const cr = canvas.getBoundingClientRect(); _rects = [...hud.root.querySelectorAll('.mr-tower, .mr-map, .mr-top'), ...document.querySelectorAll('.callp:not(.out) .cq')].filter((e) => !hud.root.classList.contains('mr-dim') && !(hud.root.classList.contains('mr-dimtop') && !e.classList.contains('mr-map')) && !(e.classList.contains('mr-map') && hud.root.classList.contains('mr-nomap'))).map((e) => {
         const r = e.getBoundingClientRect(); let right = r.right, bottom = r.bottom;
         return { left: r.left - cr.left, right: right - cr.left, top: r.top - cr.top, bottom: bottom - cr.top };
       }); _rectsAt = wall; } return _rects; };
@@ -276,8 +276,8 @@ export function createRaceView(container, opts = {}) {
     }
     // a runner hidden behind a nearer one gets no tag (unless a hijink is happening to them)
     for (const t of tags) if (t.want && !t.hj && tags.some((o) => o !== t && o.dist < t.dist - 1 && t.x > o.body.l && t.x < o.body.r && t.y + 10 > o.body.t && t.y < o.body.b)) t.want = false;
-    // never stacked: hijink runners, then backed runners, then by position; a clash shrinks a tag to its position badge
-    // (hijink tags never shrink or hide), then hides it
+    // hijink runners first, then backed runners, then by position. A clash lifts a name clear (one or two storeys up, and it
+    // keeps the storey it had); only when that fails does it shrink to its position badge, then hide
     const orderNow = st ? st.order : ids;
     tags.sort((a, b) => (b.hj - a.hj) || (backedIds.includes(b.id) - backedIds.includes(a.id)) || (orderNow.indexOf(a.id) - orderNow.indexOf(b.id)));
     const placed = [];
@@ -291,11 +291,15 @@ export function createRaceView(container, opts = {}) {
       const [, th0] = hud.tagSize(t.id);
       t.y = Math.max(t.y, th0 * t.scale + 12); // keep a close-up's tag inside the frame
       let ok = false;
-      const prevMini = tagState[t.id]?.mini;
+      const prevLift = tagState[t.id]?.lift ?? 0;
+      t.lift = 0;
       const clear = t.hj ? [] : keepClear(t);
-      for (const mini of t.hj ? [false] : wideShot ? [true] : prevMini ? [true, false] : [false, true]) {
+      const tries = t.hj ? [[false, 0]] : [...[prevLift, 0, 1, 2].filter((x, i, a) => a.indexOf(x) === i).map((n) => [false, n]), [true, 0]];
+      
+      for (const [mini, storey] of tries) {
         const [tw0] = hud.tagSize(t.id); const tw = (mini ? th0 * 1.5 : tw0) * t.scale, th = th0 * t.scale, pad = 8;
-        const box = { l: t.x - tw / 2, r: t.x + tw / 2, t: t.y - th - 6, b: t.y + 4 };
+        const up = storey * (th + 8), box = { l: t.x - tw / 2, r: t.x + tw / 2, t: t.y - th - 6 - up, b: t.y + 4 - up };
+        if (box.t < 0 && storey) continue;
         if (t.hj) {
           // a gag's tag always shows: slide it clear of the tower / map / bars (sideways first, else below)
           for (const rc of rects) {
@@ -310,18 +314,21 @@ export function createRaceView(container, opts = {}) {
         if (placed.some((p) => hit(box, p))) continue;
         if (clear.some((p) => hit(box, p, 2))) continue;
         if (rects.some((rc) => hit(box, { l: rc.left, r: rc.right, t: rc.top, b: rc.bottom }, pad))) continue;
-        placed.push(box); t.mini = mini; ok = true; break;
+        placed.push(box); t.mini = mini; t.lift = storey; t.liftPx = up; ok = true; break;
       }
       if (!ok) { t.want = false; t.hjBlock = tags.some((o) => o.hj && o.want && o !== t && hit({ l: t.x - th0, r: t.x + th0, t: t.y - th0 - 6, b: t.y + 4 }, o.body, 2)); }
     }
     // stability: show after 0.2 s of wanting (at once for a hijink / right after a cut), stay up >= 1.2 s, hide after
     // 0.45 s of not wanting (at once when off screen); badge <-> full name only after 0.5 s; CSS fades both ways
     for (const t of tags) {
-      const S1 = tagState[t.id] ||= { on: false, chg: -1e9, wantT: null, unwantT: null, mini: false, miniT: null };
+      const S1 = tagState[t.id] ||= { on: false, chg: -1e9, wantT: null, unwantT: null, mini: false, miniT: null, lift: 0, liftPx: 0, at: wall };
       if (t.want) { S1.unwantT = null; S1.wantT ??= wall; } else { S1.wantT = null; S1.unwantT ??= wall; }
       if (!S1.on && t.want && (t.hj || cutNow || wall - S1.wantT >= 0.2)) { S1.on = true; S1.chg = wall; S1.mini = t.mini; }
       else if (S1.on && !t.want && !t.hj && (t.hard || t.hjBlock || (wall - S1.unwantT >= 0.45 && wall - S1.chg >= 1.2))) { S1.on = false; S1.chg = wall; }
       if (S1.on && t.mini !== S1.mini) { S1.miniT ??= wall; if (wall - S1.miniT >= 0.5 || t.hj) { S1.mini = t.mini; S1.miniT = null; } } else S1.miniT = null;
+      S1.lift = t.lift ?? 0;
+      const k = cutNow || S1.chg === wall ? 1 : Math.min(1, (wall - S1.at) * 9); S1.at = wall;
+      S1.liftPx += ((t.liftPx || 0) - S1.liftPx) * k; t.y -= S1.liftPx; // (glides, never jumps)
       t.visible = S1.on && !(t.hard && !t.hj && !t.want); t.mini = S1.mini && !t.hj;
       if (t.hard && t.hj && !t.want) t.visible = false; // a hijink runner off the screen: nothing to point at
     }

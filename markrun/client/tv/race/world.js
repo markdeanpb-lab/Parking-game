@@ -241,7 +241,7 @@ export function buildWorld(scene, C, opts) {
           turf *= 1.0 + 0.95 * bl;
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * turf, gm);
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * uGrassTint, gm);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.93, 0.98) * (0.86 + 0.2 * d1), gm * uFrost * (0.55 + 0.45 * d2));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.93, 0.98) * (0.86 + 0.2 * d1), gm * uFrost * smoothstep(0.30, 0.62, pn + 0.25 * (d2 - 0.5)) * 1.15);
           diffuseColor.rgb *= 1.0 - uWet * 0.18;
           float lf = step(0.62, texture2D(uDetail, vWPos.xz / 1.7 + 0.37).r) * step(0.5, d2);
           diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.85, 0.42, 0.12), vec3(0.95, 0.72, 0.18), d1), gm * lf * uLitter);`);

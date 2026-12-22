@@ -141,6 +141,7 @@ function advance() {
 
 // ---------- state handling ----------
 let prevPlayers = new Map();
+if (params.has('dev')) window.__markrun.show = (patch) => onState({ ...S, ...patch }); // (screenshots of a screen on its own)
 function onState(st) {
   const prev = S;
   S = st;
@@ -1411,7 +1412,7 @@ function resultsScreen(st) {
     const order = res.finishOrder.map((f) => f.runnerId);
     const n = order.length;
     const win = revealModel(s0, order[0]);
-    root.innerHTML = head('WHO WERE THEY REALLY?', 'Every runner was a real Mark, on a real Saturday 🕵️')
+    root.innerHTML = head('WHO WERE THEY REALLY?')
       + `<div class="rvx-spot">${revealCardHtml(win)}</div><div class="rvs-row" style="--n:${Math.max(1, n - 1)}">${order.slice(1).map((rid) => miniCardHtml(revealModel(s0, rid))).join('')}</div>`;
     const minis = $$('.rvs', root), card = $('.rvc', root);
     card.classList.add('winner');
@@ -1439,8 +1440,8 @@ function resultsScreen(st) {
     if (!win.generic && win.reveal.punchline) { say(win.reveal.punchline, 'pam', 3); await waitVoice(t, 2200, 6000); }
     const tr = truthFor(s0);
     if (tr && !t.cancelled) {
-      const sh = $('.res-head .sh', root);
-      if (sh) { sh.classList.add('truth'); sh.innerHTML = `<b>WHAT REALLY HAPPENED</b> ${esc(tr)}`; }
+      const h = $('.res-head', root); // the title has done its job: its space goes to the truth behind one of the gags
+      if (h) h.innerHTML = `<div class="truth panel yellow"><b>WHAT REALLY HAPPENED</b><span>${esc(tr)}</span></div>`;
       audio.play('sting_comedy', { gain: 0.6 });
       say(tr, 'jeff', 3);
       await waitVoice(t, 3500, 8000);
@@ -1730,7 +1731,58 @@ function recapHtml(s, narrow) {
   const aw = (res.awards || []).slice(0, 2).map((a) => { const p = s.players.find((x) => x.id === a.playerId); return `<span class="raw">🏆 ${esc(a.title)}${p ? ` · ${esc(p.name)}` : ''}</span>`; }).join('');
   return `<div class="recap panel white ${narrow ? 'narrow' : ''}"><div class="rch"><span class="rp">${w ? portrait(w, 64) : ''}</span><span>Last race: <b>${esc(w?.nickname || '')}</b> won${res.archetype?.label ? ` · ${esc(res.archetype.label)}` : ''}</span>${aw}</div>${rows}</div>`;
 }
+// Two players: the standings are a tug-of-war. The knot starts where last round left it, then gets hauled.
+const tugX = (d) => 50 - Math.max(-1, Math.min(1, d / 1500)) * 24; // % of the rope; d = left player's lead
+function duelScreen(st) {
+  const [a, b] = st.players;
+  const last = st.history.at(-1), prev = st.history.at(-2);
+  const now = [scoreOf(a), scoreOf(b)], was = [a, b].map((p) => prev?.scores?.[p.id] ?? 0), d = now[0] - now[1];
+  const lead = d > 0 ? a : d < 0 ? b : null;
+  const isLast = st.roundNumber >= st.roundsPerGame;
+  const flipped = last && prev && Math.sign(was[0] - was[1]) * Math.sign(d) < 0;
+  const side = (p, i) => `<div class="tg-p ${i ? 'r' : 'l'} ${lead === p ? 'lead' : ''}" data-pid="${esc(p.id)}" style="--c:${esc(p.avatar.colour)}">
+    <div class="tg-av">${lead === p ? '<span class="tg-cr">👑</span>' : ''}${avatarHtml(p.avatar, 210)}</div><div class="nm outlined white">${esc(p.name)}</div>
+    <div class="sc num outlined" data-to="${now[i]}">${signedMoney(was[i])}</div><div class="dl ${(last?.nets?.[p.id] ?? 0) >= 0 ? 'up' : 'down'}">${signedMoney(last?.nets?.[p.id] ?? 0)} this round</div><div class="rdy">✓ READY</div></div>`;
+  const pips = Array.from({ length: st.roundsPerGame }, (_, i) => {
+    const h = st.history[i], fin = i === st.roundsPerGame - 1;
+    if (!h) return `<div class="pip todo ${i === st.history.length ? 'next' : ''}"><i>${fin ? '×2' : i + 1}</i></div>`;
+    const na = h.nets?.[a.id] ?? 0, nb = h.nets?.[b.id] ?? 0, w = na === nb ? null : na > nb ? a : b;
+    return `<div class="pip" style="${w ? `--c:${esc(w.avatar.colour)}` : ''}"><i>${w ? esc(w.avatar.emoji) : '='}</i></div>`;
+  }).join('');
+  const aw = (st.results?.awards || []).filter((x) => x.text).slice(0, 2).map((x) => { const p = st.players.find((q) => q.id === x.playerId); return `<div class="tg-aw panel white" style="--c:${esc(p?.avatar.colour || '#ffd23f')}"><b>🏆 ${esc(x.title)}</b><span>${esc(x.text)}</span></div>`; }).join('');
+  const root = el(`<div class="score duel"><div class="res-head"><div class="h outlined">${flipped ? 'ALL CHANGE!' : 'STANDINGS'}</div></div>
+    <div class="tug">${side(a, 0)}<div class="rope" style="--x:${tugX(was[0] - was[1])}%"><div class="mid"></div><div class="rp"></div><div class="kn"></div></div>${side(b, 1)}
+      <div class="tg-gap">${lead ? `<small>${esc(lead.name)} leads by</small>${money(Math.abs(d))}` : '<small>it is</small>DEAD LEVEL'}</div></div>
+    <div class="pips">${pips}</div><div class="tg-aws">${aw}</div>
+    <div class="upnext panel yellow"><span class="un"></span><span class="cd"></span></div></div>`);
+  screenEl.appendChild(root);
+  $('.un', root).textContent = isLast ? '🏁 That was the final round! Champion next…' : st.roundNumber === st.roundsPerGame - 1 ? 'Next: THE FINAL ROUND. Everything pays double.' : `Next: round ${st.roundNumber + 1} of ${st.roundsPerGame}.`;
+  let raf = 0;
+  const go = setTimeout(() => {
+    $('.rope', root).style.setProperty('--x', `${tugX(d)}%`); root.classList.add('pulled');
+    audio.play('stamp'); if (flipped) audio.play('fanfare', { gain: 0.6 });
+    const t0 = performance.now(), D = T(1100), els = $$('.sc', root);
+    const step = (t) => { const k = Math.min(1, (t - t0) / D), e = 1 - (1 - k) ** 3; els.forEach((x, i) => { x.textContent = signedMoney(Math.round(was[i] + (now[i] - was[i]) * e)); }); if (k < 1) raf = requestAnimationFrame(step); };
+    raf = requestAnimationFrame(step);
+  }, T(900));
+  const update = (s) => { for (const p of s.players) root.querySelector(`.tg-p[data-pid="${p.id}"]`)?.classList.toggle('ready', !!p.ready); };
+  update(st);
+  return { root, update, destroy: () => { clearTimeout(go); cancelAnimationFrame(raf); } };
+}
+function countdown(root) {
+  const cd = root.querySelector('.cd');
+  if (!cd || !S) return;
+  if (S.deadline && S.phase === 'SCOREBOARD') cd.textContent = ` Starting in ${Math.max(0, Math.ceil((S.deadline - net.serverNow()) / 1000))}…`;
+  else cd.textContent = S.players.length ? ' Tap READY on your phones' : '';
+}
 function scoreScreen(st) {
+  const duel = st.players.length === 2 ? duelScreen(st) : null;
+  if (duel) {
+    const [x, y] = byScore(st.players), gap = scoreOf(x) - scoreOf(y);
+    say(gap === 0 ? 'It\'s dead level. Nobody touch anything.' : `${x.name} leads by ${moneySay(gap)}.`, 'jeff', 2);
+    const iv2 = setInterval(() => countdown(duel.root), 300);
+    return { update: duel.update, destroy: () => { clearInterval(iv2); duel.destroy(); } };
+  }
   const root = el('<div class="score"></div>');
   screenEl.appendChild(root);
   let iv = null;
@@ -1750,11 +1802,7 @@ function scoreScreen(st) {
     const gap = scoreOf(s0[0]) - scoreOf(s0[1]);
     say(gap === 0 ? "It's dead level at the top!" : `${s0[0].name} leads by ${moneySay(gap)}.`, 'jeff', 2);
   } else if (s0[0]) say(`${s0[0].name} is on ${scoreOf(s0[0]) < 0 ? 'minus ' : ''}${moneySay(scoreOf(s0[0]))}.`, 'jeff', 2);
-  iv = setInterval(() => {
-    const cd = root.querySelector('.cd');
-    if (!cd || !S) return;
-    if (S.deadline && S.phase === 'SCOREBOARD') { const left = Math.max(0, Math.ceil((S.deadline - net.serverNow()) / 1000)); cd.textContent = ` — starting in ${left}…`; } else cd.textContent = S.players.length ? ' — tap READY on your phones' : '';
-  }, 300);
+  iv = setInterval(() => countdown(root), 300);
   return { update: render, destroy: () => clearInterval(iv) };
 }
 
@@ -1765,7 +1813,7 @@ function finaleScreen(st) {
   const sorted = byScore(st.players);
   const champ = sorted[0];
   const tie = sorted.length > 1 && scoreOf(sorted[1]) === scoreOf(champ);
-  const awards = (st.history || []).flatMap((h) => (h.awards || []).filter((a) => a.text).map((a) => ({ title: a.title, text: `${a.text} (round ${h.round})`, playerId: a.playerId }))).slice(0, 3);
+  const awards = (st.history || []).flatMap((h) => (h.awards || []).filter((a) => a.text).map((a) => ({ title: a.title, text: a.text, round: h.round, playerId: a.playerId }))).slice(0, 3);
   const reel = [...(st.superlatives || []), ...awards].filter((x) => x && String(x.title || '').trim() && String(x.text || '').trim()).slice(0, 6);
   const root = el(`<div class="finale"><div class="rays"></div><div class="fconf"></div>
     <div class="champ">${champ ? `<div class="h outlined">${tie ? "IT'S A DRAW!" : 'CHAMPION!'}</div>
