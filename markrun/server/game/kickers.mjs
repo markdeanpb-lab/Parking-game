@@ -95,7 +95,7 @@ const K = {
     ? ['Still going down stairs sideways.', 'He might still be wearing the medal.', 'The legs haven\'t forgiven him yet.']
     : ['The medal is on show. Casually.', 'He\'s recovered. He still talks about it.', 'Ask him about it. Actually, don\'t.']),
   block: () => ['The plan is on the fridge.', 'The plan says take it easy. Ha.', 'Every meal is now called fuel.'],
-  cross: (f, c) => (/ski/i.test(c.text) ? ['The knees would like a word.', 'Downhill only. The Hill goes up.'] : ['A man of many tracksuits.', 'It all counts. That\'s what he says.', 'He\'ll do anything except stretch.']),
+  cross: (f, c) => (c.sport === 'AlpineSki' ? ['The knees would like a word.', 'Downhill only. The Hill goes up.'] : ['A man of many tracksuits.', 'It all counts. That\'s what he says.', 'He\'ll do anything except stretch.']),
 };
 
 const ANY = ['Make of that what you will.', 'Worth knowing. Probably.', 'We just read out what we\'re given.'];

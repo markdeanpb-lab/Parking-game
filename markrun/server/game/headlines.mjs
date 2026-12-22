@@ -96,7 +96,7 @@ export function headlineFor(cand, f) {
   if (c === 'cross') {
     const X = Object.entries(f.cross_training_7d || {});
     if (!X.length) return 'No cross-training at all that week';
-    const [s, { count, minutes }] = X.find(([k]) => cand.text.toLowerCase().includes({ Ride: 'bike', Swim: 'swam', WeightTraining: 'weights', Yoga: 'yoga', AlpineSki: 'ski', Elliptical: 'cross-trainer', Workout: 'workout' }[k] || '\u0000')) || X[0];
+const [s, { count, minutes }] = X.find(([k]) => k === cand.sport) || X[0];
     if (s === 'Ride') return count > 1 ? `${minutes} minutes on the bike that week` : `A ${minutes}-minute bike ride that week`;
     if (s === 'Swim') return `Swam for ${minutes} minutes that week`;
     if (s === 'WeightTraining') return `${minutes} minutes of weights that week`;
@@ -105,7 +105,7 @@ export function headlineFor(cand, f) {
     if (s === 'Elliptical') return `${minutes} minutes on a cross-trainer`;
     return `${minutes} minutes of cross-training that week`;
   }
-  return cand.text.split(/(?<=[.!?])\s+/)[0];
+  return null;
 }
 
 // text for TTS / back-compat: headline + full stop (if it has no closing punctuation) + kicker

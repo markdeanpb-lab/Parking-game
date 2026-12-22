@@ -36,5 +36,3 @@ export function isRaceName(name = '') {
 }
 export function isIntervalName(name = '') { return /\d+\s*x\s*\d+|\bx\s*\d|tempo|interval|recovery|pace,/i.test(name); }
 export const aOrAn = (w) => (/^[aeiou8]|^1[18]\b|^hon/i.test(w) ? `an ${w}` : `a ${w}`);
-// "a 10 km run" / "an 8 km run" / "an 11.2 km run"
-export const aKm = (k) => aOrAn(`${k} km`);

@@ -480,7 +480,7 @@ const B = {
   ],
   callback_private: [
     'One of you on that sofa knew {s} {said}. Just saying.',
-    'A little bird told one of you that {s} {said}. Did you listen?',
+    'One secret clue said {s} {said}. Did you listen?',
     'Somebody\'s secret clue said {s} {said}. Interesting.',
   ],
   filler_pam: [
