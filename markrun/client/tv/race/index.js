@@ -64,6 +64,7 @@ import { outlineUniforms, disposeMaterialCache, toon, mesh, canvasTexture } from
 import { buildPodium } from './podium.js';
 import { buildDressing } from './dressing.js';
 import { createPost } from './post.js';
+import { createGapLine } from './gapline.js';
 
 const PRE_ROLL = 8.5; // broadcast seconds of helicopter + start line before the gun (b runs from -PRE_ROLL)
 
@@ -173,7 +174,7 @@ export function createRaceView(container, opts = {}) {
   // finish set-piece: slow motion on the line (all runners equally), then an instant replay, then the winner stamp
   let replay = null, replayDone = false, curSlow = 1, freeze0 = 1, photoVerdict = false, maskKind = '';
   const SLOW = 0.35, REPLAY_S = 3.2;
-  let evIdx = 0, countdownIdx = 0;
+  let evIdx = 0, countdownIdx = 0; const stung = new Set(), STING_IN = 0.36;
   let titleShown = false, hudDt = 0;
   let speed = Math.max(0.05, Number(opts.speed) || 1);
   let marketT = null, marketBase = 0;
@@ -287,7 +288,7 @@ export function createRaceView(container, opts = {}) {
     // a runner hidden behind a nearer one gets no tag (unless a hijink is happening to them)
     for (const t of tags) if (t.want && !t.hj && tags.some((o) => o !== t && o.dist < t.dist - 1 && t.x > o.body.l && t.x < o.body.r && t.y + 10 > o.body.t && t.y < o.body.b)) t.want = false;
     // hijink runners first, then backed runners, then by position. A clash lifts a name clear (one or two storeys up, and it
-    // keeps the storey it had); only when that fails does it shrink to its position badge, then hide
+    // keeps the place it had) or a little to one side; only when all that fails does it hide. A name never shrinks to a number
     const orderNow = st ? st.order : ids;
     tags.sort((a, b) => (b.hj - a.hj) || (backedIds.includes(b.id) - backedIds.includes(a.id)) || (orderNow.indexOf(a.id) - orderNow.indexOf(b.id)));
     const placed = [];
@@ -304,11 +305,12 @@ export function createRaceView(container, opts = {}) {
       const prevLift = tagState[t.id]?.lift ?? 0;
       t.lift = 0;
       const clear = t.hj ? [] : keepClear(t);
-      const tries = t.hj ? [[false, 0]] : [...[prevLift, 0, 1, 2].filter((x, i, a) => a.indexOf(x) === i).map((n) => [false, n]), [true, 0]];
+      const prevSide = tagState[t.id]?.side ?? 0, seen = new Set(), stale = wall - (tagState[t.id]?.liftT ?? -9) > 1.1; // (a lifted name comes back down once there is room)
+      const tries = t.hj ? [[0, 0]] : [stale ? [0, 0] : [prevLift, prevSide], [prevLift, prevSide], [0, 0], [1, 0], [2, 0], [0, 1], [0, -1], [1, 1], [1, -1], [3, 0]].filter((x) => !seen.has(String(x)) && seen.add(String(x)));
       
-      for (const [mini, storey] of tries) {
-        const [tw0] = hud.tagSize(t.id); const tw = (mini ? th0 * 1.5 : tw0) * t.scale, th = th0 * t.scale, pad = 8;
-        const up = storey * (th + 8), box = { l: t.x - tw / 2, r: t.x + tw / 2, t: t.y - th - 6 - up, b: t.y + 4 - up };
+      for (const [storey, side] of tries) {
+        const [tw0] = hud.tagSize(t.id); const tw = tw0 * t.scale, th = th0 * t.scale, pad = 8;
+        const up = storey * (th + 8), sx = side * tw * 0.36, box = { l: t.x - tw / 2 + sx, r: t.x + tw / 2 + sx, t: t.y - th - 6 - up, b: t.y + 4 - up };
         if (box.t < 0 && storey) continue;
         if (t.hj) {
           // a gag's tag always shows: slide it clear of the tower / map / bars (sideways first, else below)
@@ -322,28 +324,28 @@ export function createRaceView(container, opts = {}) {
           // the rival's name keeps off the face of whoever it's happening to
           { const o = tags.find((x) => x !== t && x.hj && x.want && x.dist < t.dist && placed.length); if (o) { const f = { l: o.x - o.px * 0.17, r: o.x + o.px * 0.17, t: o.y, b: o.y + o.px * 0.62 }; if (hit(box, f, 0)) { const dx = t.x >= o.x ? f.r + 6 - box.l : f.l - 6 - box.r; if (box.l + dx > 4 && box.r + dx < w - 4) { box.l += dx; box.r += dx; t.x += dx; } } }
           // two of them side by side, never one on top of the other
-          for (const p of placed) if (hit(box, p)) { const right = (box.l + box.r) >= (p.l + p.r), dx = right ? p.r + 8 - box.l : p.l - 8 - box.r; if (box.l + dx > 4 && box.r + dx < w - 4) { box.l += dx; box.r += dx; t.x += dx; } else { const dy = p.b + 8 - box.t; box.t += dy; box.b += dy; t.y += dy; } }
+          for (const p of placed) if (hit(box, p)) { const right = (box.l + box.r) >= (p.l + p.r), dx = right ? p.r + 8 - box.l : p.l - 8 - box.r; if (box.l + dx > 4 && box.r + dx < w - 4) { box.l += dx; box.r += dx; t.x += dx; } else { const lift = p.t - 8 - box.b, dy = box.t + lift > 4 ? lift : p.b + 8 - box.t; box.t += dy; box.b += dy; t.y += dy; } }
           for (const rc of rects) if (hit(box, { l: rc.left, r: rc.right, t: rc.top, b: rc.bottom }, pad)) { const dy = rc.bottom + pad - box.t; if (dy < h * 0.3) { box.t += dy; box.b += dy; t.y += dy; } } }
           placed.push(box); t.mini = false; ok = true; break;
         }
         if (placed.some((p) => hit(box, p))) continue;
         if (clear.some((p) => hit(box, p, 2))) continue;
         if (rects.some((rc) => hit(box, { l: rc.left, r: rc.right, t: rc.top, b: rc.bottom }, pad))) continue;
-        placed.push(box); t.mini = mini; t.lift = storey; t.liftPx = up; ok = true; break;
+        placed.push(box); t.lift = storey; t.liftPx = up; t.side = side; t.sidePx = sx; ok = true; break;
       }
-      if (!ok) { t.want = false; t.hjBlock = tags.some((o) => o.hj && o.want && o !== t && hit({ l: t.x - th0, r: t.x + th0, t: t.y - th0 - 6, b: t.y + 4 }, o.body, 2)); }
+      if (!ok) { t.want = false; { const [tw0] = hud.tagSize(t.id), tw = tw0 * t.scale / 2, S0 = tagState[t.id], y = t.y - (S0?.liftPx || 0), x = t.x + (S0?.sidePx || 0); t.clash = placed.some((p) => hit({ l: x - tw, r: x + tw, t: y - th0 * t.scale - 6, b: y + 4 }, p, 0)); } t.hjBlock = tags.some((o) => o.hj && o.want && o !== t && hit({ l: t.x - th0, r: t.x + th0, t: t.y - th0 - 6, b: t.y + 4 }, o.body, 2)); }
     }
     // stability: show after 0.2 s of wanting (at once for a hijink / right after a cut), stay up >= 1.2 s, hide after
     // 0.45 s of not wanting (at once when off screen); badge <-> full name only after 0.5 s; CSS fades both ways
     for (const t of tags) {
-      const S1 = tagState[t.id] ||= { on: false, chg: -1e9, wantT: null, unwantT: null, mini: false, miniT: null, lift: 0, liftPx: 0, at: wall };
+      const S1 = tagState[t.id] ||= { on: false, chg: -1e9, wantT: null, unwantT: null, mini: false, miniT: null, lift: 0, liftPx: 0, side: 0, sidePx: 0, at: wall };
       if (t.want) { S1.unwantT = null; S1.wantT ??= wall; } else { S1.wantT = null; S1.unwantT ??= wall; }
       if (!S1.on && t.want && (t.hj || cutNow || wall - S1.wantT >= 0.2)) { S1.on = true; S1.chg = wall; S1.mini = t.mini; }
-      else if (S1.on && !t.want && !t.hj && (t.hard || t.hjBlock || (wall - S1.unwantT >= 0.45 && wall - S1.chg >= 1.2))) { S1.on = false; S1.chg = wall; }
+      else if (S1.on && !t.want && !t.hj && (t.hard || t.hjBlock || (t.clash && wall - S1.unwantT >= 0.08) || (wall - S1.unwantT >= 0.45 && wall - S1.chg >= 1.2))) { S1.on = false; S1.chg = wall; }
       if (S1.on && t.mini !== S1.mini) { S1.miniT ??= wall; if (wall - S1.miniT >= 0.5 || t.hj) { S1.mini = t.mini; S1.miniT = null; } } else S1.miniT = null;
-      S1.lift = t.lift ?? 0;
+      if (t.want && ((t.lift ?? 0) !== S1.lift || (t.side ?? 0) !== S1.side)) S1.liftT = wall; S1.lift = t.lift ?? 0; S1.side = t.side ?? 0;
       const k = cutNow || S1.chg === wall ? 1 : Math.min(1, (wall - S1.at) * 9); S1.at = wall;
-      S1.liftPx += ((t.liftPx || 0) - S1.liftPx) * k; t.y -= S1.liftPx; // (glides, never jumps)
+      S1.liftPx += ((t.liftPx || 0) - S1.liftPx) * k; t.y -= S1.liftPx; S1.sidePx += ((t.sidePx || 0) - S1.sidePx) * k; t.x += S1.sidePx; // (glides, never jumps)
       t.visible = S1.on && !(t.hard && !t.hj && !t.want); t.mini = S1.mini && !t.hj;
       if (t.hard && t.hj && !t.want) t.visible = false; // a hijink runner off the screen: nothing to point at
     }
@@ -391,6 +393,8 @@ export function createRaceView(container, opts = {}) {
     for (const { id, m } of blobs) { const r = runners[id]; m.visible = r.root.visible && mode === 'race'; if (!m.visible) continue;
       const p = r.root.position, g = C.heightAt(p.x, p.z) + 0.165; bodyP.set(0, 0, 0); (r.body || r.root.children[0]).getWorldPosition(bodyP); const lift = Math.max(0, bodyP.y - g + 0.1); m.position.set(p.x, g, p.z); m.scale.setScalar(1 + lift * 0.18); m.material.opacity = 0.9 / (1 + lift * 0.9); }
   }
+  const gapLine = createGapLine({ scene, C, camera }); let gapShot = null;
+  const gagNear = (bb) => (plan?.hijinks || []).some((hj) => bb > (hj.telegraphAtBroadcastS ?? hj.atBroadcastS - 2) - 0.8 && bb < (hj.untilBroadcastS ?? hj.endBroadcastS ?? hj.atBroadcastS + 4) + 0.8);
   function scaleRings() {
     placeBlobs();
     for (const id of ids) { const g = rings[id]; if (!g || !g.children.length) continue; const d = camera.position.distanceTo(runners[id].root.position); g.scale.setScalar(THREE.MathUtils.clamp(d * 0.016, 0.9, 3.2)); const p = runners[id].root.position; g.position.y = mode === 'race' ? Math.min(0, C.heightAt(p.x, p.z) + 0.16 - p.y) : 0; } // (a flying runner leaves his ring on the road)
@@ -488,7 +492,7 @@ export function createRaceView(container, opts = {}) {
   function playRace(onEvent, onDone) {
     if (!sim) throw new Error('createRaceView: playRace needs a plan (pass opts.plan or call loadPlan(plan) first)');
     mode = 'race'; hud.setDim(false); hud.results(null); clearPodium(); introState = null; hud.introCard(null); hud.titleCard(false); hud.market(false); marketT = null; paused = false; canvas.style.filter = '';
-    b = -PRE_ROLL; evIdx = 0; countdownIdx = 0; freeze = 0; photoDone = false; raceDone = false; replay = null; replayDone = false; curSlow = 1; hud.replay(false); firedBanners.clear(); for (const k in pairBanner) delete pairBanner[k]; titleShown = !!opts.skipRaceTitle; hud.setDimTop(false);
+    b = -PRE_ROLL; stung.clear(); evIdx = 0; countdownIdx = 0; freeze = 0; photoDone = false; raceDone = false; replay = null; replayDone = false; curSlow = 1; hud.replay(false); firedBanners.clear(); for (const k in pairBanner) delete pairBanner[k]; titleShown = !!opts.skipRaceTitle; hud.setDimTop(false);
     raceCb = { onEvent, onDone };
     placeAtStart('idle');
     director.reset();
@@ -536,6 +540,10 @@ export function createRaceView(container, opts = {}) {
     const prev = b;
     curSlow = slowFactor(b);
     b = b + dt * curSlow;
+    // a stinger wipe covers the picture as the edit jumps (hud.stinger is fully closed STING_IN after it starts)
+    for (const j of sim.jumps) if (j.end > j.b && !stung.has(j.b) && b >= j.b - STING_IN * curSlow && b < j.b) {
+      stung.add(j.b); hud.stinger(`${(Math.min(5000, sim.stateAt(j.end + 0.01).leader.m) / 1000).toFixed(1)} KM`); raceCb?.onEvent?.({ kind: 'sfx', name: 'wipe', gain: 0.55 });
+    }
     // the highlights edit: over a quiet stretch in one go, straight into the next shot
     for (const j of sim.jumps) if (b >= j.b && b < j.end) b = j.end + 1e-3;
     if (b < -4.2 && !titleShown) { titleShown = true; showTitle(true); hud.setDimTop(true); }
@@ -628,6 +636,7 @@ export function createRaceView(container, opts = {}) {
       if (i > 0) { director.update(b, 1 / 30, shots); if (b >= 0) applyRace(b, 1 / 30); else for (const id of ids) runners[id].update(1 / 30, {}); }
     }
     b = bb;
+    stung.clear(); for (const j of sim.jumps) if (j.b <= b + STING_IN) stung.add(j.b);
     // everything at or before bb counts as already broadcast
     evIdx = timeline.findIndex((x) => x.at > b); if (evIdx < 0) evIdx = timeline.length;
     countdownIdx = countdowns.findIndex((c) => c[0] > b); if (countdownIdx < 0) countdownIdx = countdowns.length;
@@ -709,7 +718,8 @@ export function createRaceView(container, opts = {}) {
       const sh = director.shot, tgt = replay || freeze > 0 ? null : (sh?.ids || []).map((id) => runners[id]?.root.position).filter(Boolean);
       const ds = (tgt?.length ? tgt : [director.cam.look]).map((p) => camera.position.distanceTo(p)).sort((x, y) => x - y);
       const lk = camera.position.distanceTo(director.cam.look);
-      const inShot = ds.filter((d) => Math.abs(d - lk) < 18); const lo = inShot[0] ?? lk, hi = inShot.at(-1) ?? lk;
+      let inShot = ds.filter((d) => Math.abs(d - lk) < 18); if (!inShot.length && tgt?.length) inShot = [ds.reduce((m, d) => (Math.abs(d - lk) < Math.abs(m - lk) ? d : m))];
+      const lo = inShot[0] ?? lk, hi = inShot.at(-1) ?? lk;
       f = (lo + hi) / 2; range = (hi - lo) / 2 + 3 + f * 0.05;
       dof = WIDE_SHOTS.has(sh?.type) ? 0.12 : THREE.MathUtils.clamp(1.2 - fov / 42, 0.3, 1); near = WIDE_SHOTS.has(sh?.type) ? 0 : 0.9;
       // a gag's own camera: the threat first, sharp and close, then the pull to whoever is about to meet it
@@ -819,7 +829,11 @@ export function createRaceView(container, opts = {}) {
     const rpos = ids.map((id) => runners[id].root.position);
     crowd.update(wall, camera.position, rpos, mode === 'podium' ? 0.9 : crowdUp() > 0.02 ? 0.35 + 0.65 * crowdUp() : null);
     weather.update(wall, Math.min(0.1, dt), camera, mode === 'race' && director ? director.cam.look : null, ids.map((id) => runners[id]));
-    hud.update(hudDt, mode === 'race' ? hudState(st, b > -1 && marketT == null && !replay) : hudState(null, false));
+    const hs = mode === 'race' ? hudState(st, b > -1 && marketT == null && !replay) : hudState(null, false);
+    { const shotNow = mode === 'race' && b > 3 ? director?.shot : null, cut = shotNow !== gapShot; gapShot = shotNow;
+      hs.gap = gapLine.update(hudDt, { st: mode === 'race' ? st : null, shot: shotNow, cut, quiet: !!replay || freeze > 0 || marketT != null || !sim || b > sim.firstFinishB || gagNear(b),
+        at: (id) => ({ x: runners[id].root.position.x, z: runners[id].root.position.z, m: st.byId[id].m }), gapS: (f, r) => st.raceS - timeAtDistance(sim.R.find((x) => x.id === f).progress, st.byId[r].m) }); }
+    hud.update(hudDt, hs);
     hudDt = 0;
     post.render(scene, camera, setLens(), wall);
   }
@@ -849,7 +863,7 @@ export function createRaceView(container, opts = {}) {
     for (const id in rings) for (const c of rings[id].children) c.material.dispose(); ringGeo.dispose(); for (const { m } of blobs) { scene.remove(m); m.material.dispose(); } blobGeo.dispose(); blobTex.dispose();
     clearPodium();
     for (const id of ids) { scene.remove(runners[id].root); runners[id].dispose(); }
-    hij.dispose(); crowd.dispose(); weather.dispose(); funfair?.dispose(); dressing.dispose(); world.dispose(); hud.dispose();
+    gapLine.dispose(); hij.dispose(); crowd.dispose(); weather.dispose(); funfair?.dispose(); dressing.dispose(); world.dispose(); hud.dispose();
     scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
     disposeRunnerGeometry(); disposeMaterialCache();
     post.dispose(); renderer.dispose(); renderer.forceContextLoss?.(); canvas.remove(); vig.remove();

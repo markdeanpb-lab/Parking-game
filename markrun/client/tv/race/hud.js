@@ -17,7 +17,7 @@ const CSS = `
 .mr-panel{background:linear-gradient(180deg,#3d86ff,#2457c8);border:var(--ol) solid var(--ink);border-radius:calc(var(--u)*.9);transform:skewX(var(--sk));box-shadow:var(--drop)}
 .mr-panel>.mr-unskew{transform:skewX(var(--usk))}
 /* lap / distance header */
-.mr-top{position:absolute;left:calc(var(--u)*1.6);top:calc(var(--u)*1.3);display:flex}
+.mr-top{position:absolute;left:calc(var(--u)*1.6);top:calc(var(--u)*1.3);display:flex;flex-direction:column;align-items:flex-start}
 .mr-pill{display:flex;align-items:center;gap:calc(var(--u)*.8);background:linear-gradient(180deg,#3d86ff,#2457c8);border:var(--ol) solid var(--ink);box-shadow:var(--drop);border-radius:calc(var(--u)*.8);transform:skewX(var(--sk));padding:calc(var(--u)*.2) calc(var(--u)*1.2);font-size:calc(var(--u)*1.7);line-height:1.15}
 .mr-pill>*{transform:skewX(var(--usk))}
 .mr-pill b{font-weight:400;color:var(--yellow);-webkit-text-stroke:calc(var(--u)*.2) var(--ink);paint-order:stroke fill}
@@ -131,6 +131,24 @@ body.callui .mr-map{opacity:.35}
 .mr-hud.mr-inreplay .mr-replayframe{border-color:rgba(255,77,90,.55)}
 .mr-wipe{position:absolute;top:-10%;bottom:-10%;left:-60%;width:45%;background:linear-gradient(90deg,var(--blue),var(--blue2));border-left:var(--ol) solid var(--ink);border-right:var(--ol) solid var(--ink);transform:skewX(var(--sk)) translateX(0);opacity:0}
 .mr-wipe.go{animation:mrwipe var(--slow) var(--ease)}
+/* the highlights stinger: three slanted panels close over the picture, hold while the edit jumps, and open again */
+.mr-sting{position:absolute;inset:0;overflow:hidden;visibility:hidden;pointer-events:none}
+.mr-sting.go{visibility:visible}
+.mr-sting i{position:absolute;left:-30%;width:160%;top:-5%;bottom:-5%;transform:skewX(-14deg) translateX(-125%)}
+.mr-sting i:nth-child(1){background:var(--pink)}.mr-sting i:nth-child(2){background:var(--yellow,#ffd23c)}
+.mr-sting i:nth-child(3){background:linear-gradient(100deg,var(--blue),var(--blue2));border-left:calc(var(--u)*.7) solid var(--ink);border-right:calc(var(--u)*.7) solid var(--ink)}
+.mr-sting b{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:inherit;opacity:0;color:#fff;line-height:1.05}
+.mr-sting em{font-style:italic;font-size:calc(var(--u)*2.6);letter-spacing:.14em;color:#ffd23c}
+.mr-sting b span{font-style:italic;font-size:calc(var(--u)*9);text-shadow:0 calc(var(--u)*.5) 0 var(--ink)}
+.mr-sting.go i{animation:mrsting .82s cubic-bezier(.55,0,.3,1) both}
+.mr-sting.go i:nth-child(1){animation-delay:0s}.mr-sting.go i:nth-child(2){animation-delay:.035s}.mr-sting.go i:nth-child(3){animation-delay:.07s;animation-duration:.72s}
+.mr-sting.go b{animation:mrstingt .82s linear both}
+@keyframes mrsting{0%{transform:skewX(-14deg) translateX(-125%)}36%,56%{transform:skewX(-14deg) translateX(0)}100%{transform:skewX(-14deg) translateX(125%)}}
+@keyframes mrstingt{0%,24%{opacity:0;transform:translateX(-6%)}34%{opacity:1}62%{opacity:1;transform:translateX(3%)}72%,100%{opacity:0;transform:translateX(12%)}}
+.mr-gapl{position:absolute;left:0;top:0;opacity:0;will-change:transform}
+.mr-gapl span{display:inline-block;transform:translate(-50%,-130%) skewX(var(--sk));background:var(--ink);color:#ffd23c;border-radius:calc(var(--u)*.5);padding:calc(var(--u)*.15) calc(var(--u)*.7);font-size:calc(var(--u)*1.7);font-variant-numeric:tabular-nums}
+.mr-km{display:inline-flex;align-items:center;gap:calc(var(--u)*.6);margin-top:calc(var(--u)*.4);margin-left:calc(var(--u)*.5);padding:calc(var(--u)*.15) calc(var(--u)*.9);background:#ffd23c;color:var(--ink);border:var(--ol) solid var(--ink);border-radius:calc(var(--u)*.6);font-size:calc(var(--u)*1.35);transform:skewX(var(--sk)) translateX(-140%);opacity:0;transition:transform var(--med,.35s) var(--ease),opacity .2s;white-space:nowrap}
+.mr-km.on{transform:skewX(var(--sk)) translateX(0);opacity:1}
 @keyframes mrwipe{0%{opacity:1;transform:skewX(var(--sk)) translateX(0)}100%{opacity:1;transform:skewX(var(--sk)) translateX(420%)}}
 `;
 
@@ -157,7 +175,7 @@ export function createHud(container, { runners, backedBy = {}, players = [], cou
   if (!document.getElementById('mr-hud-css2')) { document.getElementById('mr-hud-css')?.remove(); const st = document.createElement('style'); st.id = 'mr-hud-css2'; st.textContent = CSS; document.head.appendChild(st); }
   const root = document.createElement('div'); root.className = 'mr-hud mr-dim';
   root.innerHTML = `
-    <div class="mr-top"><div class="mr-pill"><span>LAP <b data-k="lap">1</b>/2</span><span class="mr-sep"></span><span data-k="dist">0.0 KM</span><span class="mr-clk" data-k="clock">0:00</span></div></div>
+    <div class="mr-top"><div class="mr-pill"><span>LAP <b data-k="lap">1</b>/2</span><span class="mr-sep"></span><span data-k="dist">0.0 KM</span><span class="mr-clk" data-k="clock">0:00</span></div><div class="mr-km"><b></b><span></span></div></div>
     <div class="mr-tower"></div>
     <div class="mr-map"><div class="mr-mapwrap"></div><canvas></canvas></div>
     <div class="mr-tags"></div>
@@ -168,7 +186,7 @@ export function createHud(container, { runners, backedBy = {}, players = [], cou
     <div class="mr-market"><div class="mr-m1">MARKET OPEN</div><div class="mr-m2"></div></div>
     <div class="mr-title"><div class="mr-t0"></div><span class="mr-t1"></span><div class="mr-t2"></div></div>
     <div class="mr-results"></div>
-    <div class="mr-replayframe"></div><div class="mr-replay"><i></i><span>REPLAY</span></div><div class="mr-wipe"></div>`;
+    <div class="mr-replayframe"></div><div class="mr-replay"><i></i><span>REPLAY</span></div><div class="mr-wipe"></div><div class="mr-gapl"><span></span></div><div class="mr-sting"><i></i><i></i><i></i><b><em>MARKRUN</em><span></span></b></div>`;
   container.appendChild(root);
   const q = (s) => root.querySelector(s);
   const K = {}; root.querySelectorAll('[data-k]').forEach((e) => (K[e.dataset.k] = e));
@@ -256,15 +274,23 @@ export function createHud(container, { runners, backedBy = {}, players = [], cou
     if (bannerT <= 0) popBanner();
   }
 
+  const kmEl = q('.mr-km'), gapEl = q('.mr-gapl'), stingEl = q('.mr-sting'); let kmLast = null, kmT = 0, stingT = 0;
+  function stinger(text) { stingEl.querySelector('b span').textContent = text; stingEl.classList.remove('go'); void stingEl.offsetWidth; stingEl.classList.add('go'); clearTimeout(stingT); stingT = setTimeout(() => stingEl.classList.remove('go'), 900); }
+
   // per-frame update
   function update(dt, s) {
     hudClock += dt;
     if (bannerT > 0) { bannerT -= dt; if (bannerT <= 0) { banner.classList.remove('on'); bannerT = -0.25; } }
     else if (bannerT < 0) { bannerT = Math.min(0, bannerT + dt); if (bannerT === 0) popBanner(); }
     if (!s) return;
+    if (s.gap) { gapEl.style.opacity = s.gap.k.toFixed(2); gapEl.style.transform = `translate(${(s.gap.nx * root.clientWidth).toFixed(1)}px,${(s.gap.ny * root.clientHeight).toFixed(1)}px)`; const g = gapEl.firstChild; if (g.textContent !== s.gap.text) g.textContent = s.gap.text; } else gapEl.style.opacity = '0';
     if (s.map != null) root.classList.toggle('mr-nomap', !s.map);
     if (s.raceS != null) K.clock.textContent = fmt(s.raceS);
     if (s.leaderM != null) {
+      // the official kilometre: the leader's split, for a moment, each time he passes a board on air
+      const km = Math.floor(s.leaderM / 1000), dm = s.leaderM - (kmLast ?? s.leaderM);
+      if (km >= 1 && km <= 4 && dm > 0 && dm < 30 && Math.floor(kmLast / 1000) < km) { kmEl.querySelector('b').textContent = `${km} KM`; kmEl.querySelector('span').textContent = fmt(s.raceS); kmEl.classList.add('on'); kmT = 3.2; }
+      kmLast = s.leaderM; if (kmT > 0 && (kmT -= dt) <= 0) kmEl.classList.remove('on');
       K.lap.textContent = s.leaderM >= 2500 ? '2' : '1';
       K.dist.textContent = `${(Math.min(5000, s.leaderM) / 1000).toFixed(1)} KM`;
     }
@@ -361,7 +387,7 @@ export function createHud(container, { runners, backedBy = {}, players = [], cou
     requestAnimationFrame(() => el.classList.add('on'));
   }
   function dispose() { root.remove(); }
-  return { root, update, setBackedBy, setPlayers, tagSize, replay, wipe, redrawMap, showBanner, clearBanner, setQuiet, setDim, setDimTop, introCard, countdown, photo, photoResult, photoLine, results, market, titleCard, dispose };
+  return { root, update, setBackedBy, setPlayers, tagSize, replay, wipe, stinger, redrawMap, showBanner, clearBanner, setQuiet, setDim, setDimTop, introCard, countdown, photo, photoResult, photoLine, results, market, titleCard, dispose };
 }
 
 // shortName from the game module, else an abbreviated nickname that fits the tower

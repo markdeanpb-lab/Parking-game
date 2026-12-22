@@ -906,11 +906,13 @@ export function createDirector({ camera, C, sim, world, funfair }) {
         const grp = st.order.map((id) => st.byId[id]).filter((x) => !x.finished && x.m > lead.m - 14);
         const c = center(grp.length ? grp.map((x) => x.id) : [lead.id], b);
         if (lead.finished) { c.set(lead.x, lead.y, lead.z); c.m = lead.mVis; }
-        const camM = Math.min(mAhead(c.m, FIN_PARK), mAhead(5000, FIN_PARK));
+        // (measured from the LEADER, so a strung-out pair never puts the man in front too big for the frame)
+        const leadM = lead.finished ? lead.mVis : lead.m; c.x += (lead.x - c.x) * 0.35; c.z += (lead.z - c.z) * 0.35; c.y += (lead.y - c.y) * 0.5;
+        const camM = Math.min(mAhead(Math.max(c.m, leadM), FIN_PARK), mAhead(5000, FIN_PARK));
         const sm = C.sample(camM, undefined, tmpS);
         pos = new THREE.Vector3(sm.x + sm.rx * 0.5, sm.y + 1.45, sm.z + sm.rz * 0.5);
-        look = new THREE.Vector3(c.x, c.y + 1.15, c.z);
-        fov = fovFor(FIN_PARK); s.smoothLook = true; break;
+        look = new THREE.Vector3(c.x, c.y + 1.3, c.z);
+        fov = fovFor(FIN_PARK) * 1.12; s.smoothLook = true; break;
       }
       case 'placecam': {
         // battle for the places: head-on tracking until the subject is ~45 m out, then a side-on camera at the line
