@@ -35,6 +35,7 @@ try { personaliseCommentary(round, bets, players, plan, 7); } catch (e) { consol
 // the hijinks (the visible causes of real slowdowns, surges, passes and the Hill)
 const facts = Object.fromEntries(Object.entries(round.hidden.perfs).map(([id, x]) => [id, x.facts || {}]));
 const hijinks = planHijinks({ racePlan: plan, runners: pub.runners, facts, backedBy: { [markId]: ['Mark'], [joId]: ['Jo'] }, rng: K, max: Number(arg('max', 6)), only: arg('only', '')?.split(',').filter(Boolean) });
+for (const [i, k] of arg('force', '').split(',').filter(Boolean).entries()) if (hijinks[i]) hijinks[i].kind = k; // (filming only: play this gag at that moment, whatever the caption says)
 // the shared clock eases to 1x round each beat; every event / commentary time follows its race moment
 plan = applyHijinks(plan, hijinks, { backedIds: [markId, joId] });
 plan.microGags = planMicroGags({ racePlan: plan, backedBy: { [markId]: ['Mark'], [joId]: ['Jo'] }, rng: K });

@@ -213,6 +213,54 @@ export function createAudio({ assetBase = DEFAULT_BASE } = {}) {
     await Promise.all(files.map(loadFile));
     return true;
   }
+  // (levels measured with OfflineAudioContext, so a honk and a splat land about as loud as each other)
+  const LEVEL = { honk: 4.2, chomp: 1.7, yelp: 2.6, squeak: 2.2, rumble: 3, fizz: 1.4, firework: 1.6, buzz: 4, ping: 1.6, jingle: 2.6, engine: 1.4, drum: 5, whistle: 2.4, heave: 3, bikebell: 2, stopwatch: 6, skid: 3, deflate: 2, stretch: 7, motor: 1.5, wind: 2.6, creak: 9, gasp: 3.4, whump: 0.6, bigpop: 0.7, thud: 0.75, splat: 0.8, zap: 0.9, whoosh: 1.5 };
+  // ---- the slapstick cupboard: one short, clear cue for everything that happens in a live gag (hijinks/boards.js) ----
+  const slide = (type, f0, f1, t, dur, o = {}) => { const x = osc(type, f0, t, dur, o); x.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur); return x; };
+  const wobble = (o, t, dur, rate, depth) => { const l = ctx.createOscillator(), g = ctx.createGain(); l.frequency.value = rate; g.gain.value = depth; l.connect(g); g.connect(o.frequency); l.start(t); l.stop(t + dur + 0.4); return o; };
+  const sweep = (n, f1, t, dur) => { n.f.frequency.exponentialRampToValueAtTime(f1, t + dur); return n; };
+  Object.assign(SFX, {
+    honk(t) { for (const [d, f] of [[0, 330], [0.2, 295]]) for (const m of [1, 1.51]) { const o = slide('sawtooth', f * m * 1.25, f * m, t + d, 0.13, { gain: 0.12, a: 0.012, rel: 0.05, filter: { type: 'bandpass', freq: 1150, q: 2.2 } }); wobble(o, t + d, 0.13, 42, 26); } },
+    chomp(t) { noise(t, 0.03, { gain: 0.55, a: 0.002, rel: 0.05, freq: 1800, q: 0.8 }); slide('square', 210, 70, t, 0.07, { gain: 0.22, a: 0.002, rel: 0.05, filter: { freq: 900 } }); noise(t + 0.09, 0.02, { gain: 0.3, a: 0.002, rel: 0.05, freq: 900, q: 1 }); },
+    yelp(t) { const o = osc('sawtooth', 420, t, 0.42, { gain: 0.15, a: 0.02, rel: 0.12, filter: { type: 'bandpass', freq: 1300, q: 1.4 } }); o.frequency.exponentialRampToValueAtTime(980, t + 0.11); o.frequency.exponentialRampToValueAtTime(520, t + 0.45); wobble(o, t, 0.45, 13, 40); },
+    twang(t) { const o = osc('sawtooth', 190, t, 0.7, { gain: 0.2, a: 0.003, rel: 0.35, filter: { freq: 1900, q: 3 } }); const l = ctx.createOscillator(), g = ctx.createGain(); l.frequency.setValueAtTime(24, t); l.frequency.exponentialRampToValueAtTime(9, t + 0.9); g.gain.setValueAtTime(90, t); g.gain.exponentialRampToValueAtTime(2, t + 0.95); l.connect(g); g.connect(o.frequency); l.start(t); l.stop(t + 1.1); },
+    slip(t) { slide('sine', 520, 1900, t, 0.42, { gain: 0.2, a: 0.02, rel: 0.08 }); sweep(noise(t, 0.12, { gain: 0.12, freq: 2400, q: 3 }), 5200, t, 0.12); },
+    splat(t) { sweep(noise(t, 0.1, { gain: 0.6, a: 0.002, rel: 0.16, type: 'lowpass', freq: 2600, q: 1 }), 300, t, 0.2); slide('sine', 150, 48, t, 0.14, { gain: 0.5, a: 0.003, rel: 0.12 }); for (let i = 0; i < 4; i++) noise(t + 0.1 + i * 0.05, 0.015, { gain: 0.12, a: 0.002, rel: 0.03, freq: 900 + i * 500, q: 4 }); },
+    squeak(t) { for (const d of [0, 0.16]) slide('triangle', 900, 1700, t + d, 0.09, { gain: 0.13, a: 0.01, rel: 0.04 }); },
+    boing(t) { const o = osc('triangle', 150, t, 0.75, { gain: 0.34, a: 0.004, rel: 0.3 }); o.frequency.exponentialRampToValueAtTime(430, t + 0.55); wobble(o, t, 0.8, 17, 70); osc('square', 75, t, 0.05, { gain: 0.12, a: 0.003, rel: 0.05, filter: { freq: 500 } }); },
+    rumble(t) { const n = noise(t, 1.2, { gain: 0.5, a: 0.25, rel: 1.0, type: 'lowpass', freq: 130, q: 0.8 }); const l = ctx.createOscillator(), g = ctx.createGain(); l.frequency.value = 6.5; g.gain.value = 0.2; l.connect(g); g.connect(n.g.gain); l.start(t); l.stop(t + 2.3); },
+    rain(t) { noise(t, 4.2, { gain: 0.09, a: 0.4, rel: 0.8, type: 'highpass', freq: 3200, q: 0.5 }); for (let i = 0; i < 16; i++) slide('sine', 1400 + Math.random() * 900, 700, t + 0.2 + Math.random() * 3.8, 0.025, { gain: 0.03, a: 0.003, rel: 0.03 }); },
+    zap(t) { noise(t, 0.05, { gain: 0.8, a: 0.001, rel: 0.12, type: 'highpass', freq: 1500, q: 0.5 }); for (let i = 0; i < 9; i++) osc('sawtooth', 90 + (i % 3) * 47, t + i * 0.062, 0.035, { gain: 0.2, a: 0.002, rel: 0.02, filter: { type: 'bandpass', freq: 2100, q: 1 } }); noise(t + 0.05, 1.0, { gain: 0.45, a: 0.02, rel: 1.1, type: 'lowpass', freq: 160, q: 0.7 }); },
+    cork(t) { slide('sine', 380, 1150, t, 0.05, { gain: 0.35, a: 0.002, rel: 0.05 }); noise(t, 0.012, { gain: 0.25, a: 0.001, rel: 0.03, freq: 2500, q: 0.7 }); },
+    bigpop(t) { noise(t, 0.04, { gain: 0.9, a: 0.001, rel: 0.16, type: 'lowpass', freq: 4200, q: 0.6 }); slide('sine', 260, 45, t, 0.12, { gain: 0.6, a: 0.002, rel: 0.12 }); for (let i = 0; i < 14; i++) SFX.cork(t + 0.1 + Math.random() * 0.6); },
+    fizz(t) { const n = noise(t, 2.3, { gain: 0.13, a: 1.2, rel: 0.2, type: 'highpass', freq: 3600, q: 0.6 }); n.f.frequency.exponentialRampToValueAtTime(6500, t + 2.4); for (let i = 0; i < 22; i++) noise(t + 0.2 + Math.random() * 2.1, 0.008, { gain: 0.14, a: 0.001, rel: 0.02, freq: 4000 + Math.random() * 3000, q: 5 }); },
+    rocket(t) { noise(t, 0.05, { gain: 0.8, a: 0.002, rel: 0.25, type: 'lowpass', freq: 700, q: 0.7 }); const n = noise(t, 3.0, { gain: 0.34, a: 0.08, rel: 0.9, type: 'lowpass', freq: 900, q: 0.8 }); n.f.frequency.exponentialRampToValueAtTime(2300, t + 0.7); n.f.frequency.exponentialRampToValueAtTime(700, t + 3.5); slide('sawtooth', 70, 160, t, 2.4, { gain: 0.09, a: 0.05, rel: 0.6, filter: { freq: 420 } }); },
+    firework(t) { slide('sine', 700, 2100, t - 0 , 0.18, { gain: 0.08, a: 0.02, rel: 0.02 }); noise(t + 0.18, 0.05, { gain: 0.9, a: 0.002, rel: 0.5, type: 'lowpass', freq: 520, q: 0.7 }); for (let i = 0; i < 26; i++) noise(t + 0.35 + Math.random() * 1.0, 0.006, { gain: 0.17, a: 0.001, rel: 0.025, freq: 2600 + Math.random() * 3600, q: 4 }); },
+    buzz(t) { for (const [f, d] of [[176, 0], [189, 7], [231, -9]]) { const o = osc('sawtooth', f, t, 1.5, { gain: 0.05, a: 0.3, rel: 0.4, detune: d, filter: { type: 'bandpass', freq: 900, q: 1.1 } }); wobble(o, t, 1.6, 5.5 + d * 0.1, 22); } },
+    ping(t) { for (const [m, g] of [[1, 0.2], [2.76, 0.09], [5.4, 0.04]]) osc('sine', 1320 * m, t, 0.03, { gain: g, a: 0.002, rel: 0.5 }); },
+    jingle(t) { [72, 76, 79, 84, 79, 76, 77, 81, 84, 81, 77, 74, 79, 83, 86, 84].forEach((n, i) => { for (const [m, g] of [[1, 0.09], [3, 0.03]]) osc('triangle', mtof(n) * m, t + i * 0.165, 0.04, { gain: g, a: 0.003, rel: 0.24, detune: i % 5 === 2 ? -28 : 6 }); }); },
+    engine(t) { const o = osc('sawtooth', 48, t, 1.5, { gain: 0.16, a: 0.1, rel: 0.5, filter: { freq: 380, q: 2 } }); o.frequency.exponentialRampToValueAtTime(96, t + 1.3); wobble(o, t, 1.6, 21, 6); },
+    thud(t) { slide('sine', 125, 42, t, 0.13, { gain: 0.6, a: 0.003, rel: 0.12 }); noise(t, 0.02, { gain: 0.35, a: 0.002, rel: 0.07, type: 'lowpass', freq: 500, q: 0.7 }); },
+    tada(t) { for (const [d, len, notes] of [[0, 0.09, [60, 64, 67]], [0.16, 0.55, [60, 64, 67, 72]]]) for (const n of notes) { osc('sawtooth', mtof(n), t + d, len, { gain: 0.07, a: 0.015, rel: 0.25, filter: { freq: 2400 } }); osc('sawtooth', mtof(n), t + d, len, { gain: 0.04, a: 0.015, rel: 0.25, detune: 9, filter: { freq: 1800 } }); } noise(t + 0.16, 0.05, { gain: 0.14, a: 0.003, rel: 0.7, type: 'highpass', freq: 6000, q: 0.5 }); },
+    drum(t) { for (let i = 0; i < 34; i++) noise(t + i * 0.055, 0.012, { gain: 0.05 + 0.17 * (i / 34), a: 0.002, rel: 0.04, freq: 420, q: 0.8 }); },
+    whistle(t) { for (const [d, len] of [[0, 0.12], [0.2, 0.45]]) { const o = osc('square', 2250, t + d, len, { gain: 0.055, a: 0.01, rel: 0.05, filter: { type: 'bandpass', freq: 2400, q: 3 } }); wobble(o, t + d, len, 38, 130); } },
+    heave(t) { for (const [f, d] of [[98, 0], [123, 8], [147, -7]]) { const o = osc('sawtooth', f, t, 0.36, { gain: 0.13, a: 0.05, rel: 0.16, detune: d, filter: { type: 'bandpass', freq: 520, q: 1.5 } }); o.frequency.exponentialRampToValueAtTime(f * 0.8, t + 0.45); } noise(t, 0.2, { gain: 0.1, a: 0.05, rel: 0.2, freq: 700, q: 1.2 }); },
+    bikebell(t) { for (let i = 0; i < 9; i++) for (const m of [1, 2.7]) osc('sine', 2093 * m * (i % 2 ? 1.004 : 1), t + (i < 5 ? i * 0.052 : 0.18 + i * 0.052), 0.01, { gain: m === 1 ? 0.1 : 0.04, a: 0.002, rel: 0.22 }); },
+    crash(t) { noise(t, 0.08, { gain: 0.75, a: 0.002, rel: 0.3, freq: 1500, q: 0.4 }); for (let i = 0; i < 9; i++) osc('square', 280 + Math.random() * 1500, t + Math.random() * 0.55, 0.02, { gain: 0.07, a: 0.002, rel: 0.14, filter: { type: 'bandpass', freq: 2100, q: 1 } }); osc('sine', 1250, t + 0.55, 0.03, { gain: 0.1, a: 0.002, rel: 0.7 }); wobble(osc('sine', 1870, t + 0.6, 0.4, { gain: 0.05, a: 0.01, rel: 0.5 }), t + 0.6, 0.9, 11, 60); },
+    splash(t) { sweep(noise(t, 0.16, { gain: 0.6, a: 0.008, rel: 0.55, freq: 700, q: 0.5 }), 2600, t, 0.4); for (let i = 0; i < 10; i++) slide('sine', 500 + Math.random() * 500, 1300 + Math.random() * 500, t + 0.15 + Math.random() * 0.6, 0.03, { gain: 0.07, a: 0.004, rel: 0.03 }); },
+    shark(t) { [0, 0.62, 1.12, 1.5, 1.8, 2.04, 2.24, 2.4].forEach((d, i) => osc('sawtooth', i % 2 ? 87.3 : 82.4, t + d, 0.14, { gain: 0.24, a: 0.02, rel: 0.1, filter: { freq: 420, q: 1 } })); },
+    stopwatch(t) { for (let i = 0; i < 6; i++) { noise(t + i * 0.25, 0.006, { gain: 0.35, a: 0.001, rel: 0.02, freq: i % 2 ? 2200 : 3000, q: 6 }); } },
+    skid(t) { const o = osc('sawtooth', 1150, t, 0.6, { gain: 0.07, a: 0.02, rel: 0.2, filter: { type: 'bandpass', freq: 1600, q: 4 } }); o.frequency.linearRampToValueAtTime(820, t + 0.8); wobble(o, t, 0.8, 31, 70); noise(t, 0.5, { gain: 0.14, a: 0.02, rel: 0.25, freq: 2300, q: 1.5 }); },
+    deflate(t) { const o = osc('sawtooth', 620, t, 1.0, { gain: 0.1, a: 0.02, rel: 0.2, filter: { type: 'bandpass', freq: 950, q: 2 } }); o.frequency.exponentialRampToValueAtTime(95, t + 1.15); wobble(o, t, 1.2, 26, 70); noise(t, 0.9, { gain: 0.09, a: 0.02, rel: 0.4, type: 'highpass', freq: 2400, q: 0.6 }); },
+    stretch(t) { const o = osc('sawtooth', 130, t, 0.9, { gain: 0.09, a: 0.08, rel: 0.1, filter: { type: 'bandpass', freq: 700, q: 5 } }); o.frequency.exponentialRampToValueAtTime(310, t + 1.0); wobble(o, t, 1.0, 23, 26); },
+    motor(t) { const o = osc('square', 170, t, 0.55, { gain: 0.07, a: 0.04, rel: 0.12, filter: { freq: 1200, q: 1.5 } }); o.frequency.exponentialRampToValueAtTime(260, t + 0.6); osc('sawtooth', 86, t, 0.55, { gain: 0.08, a: 0.04, rel: 0.12, filter: { freq: 500 } }); },
+    wind(t) { const n = noise(t, 1.6, { gain: 0.3, a: 0.7, rel: 1.0, freq: 420, q: 1.6 }); n.f.frequency.exponentialRampToValueAtTime(1050, t + 1.2); n.f.frequency.exponentialRampToValueAtTime(380, t + 2.5); },
+    whump(t) { slide('sine', 95, 40, t, 0.2, { gain: 0.65, a: 0.012, rel: 0.2 }); sweep(noise(t, 0.12, { gain: 0.45, a: 0.02, rel: 0.25, type: 'lowpass', freq: 380, q: 0.8 }), 1100, t, 0.15); },
+    fall(t) { wobble(slide('sine', 1500, 260, t, 0.6, { gain: 0.16, a: 0.02, rel: 0.06 }), t, 0.6, 9, 24); },
+    creak(t) { for (let i = 0; i < 13; i++) osc('sawtooth', 170 + i * 7, t + i * i * 0.0045 + i * 0.022, 0.012, { gain: 0.13, a: 0.002, rel: 0.02, filter: { type: 'bandpass', freq: 1100, q: 5 } }); },
+    wobble(t) { wobble(osc('triangle', 230, t, 0.7, { gain: 0.2, a: 0.03, rel: 0.2 }), t, 0.8, 8, 90); },
+    gasp(t) { for (const [f, g] of [[900, 0.13], [1700, 0.1], [2700, 0.05]]) sweep(noise(t, 0.3, { gain: g, a: 0.13, rel: 0.55, freq: f, q: 1.3 }), f * 1.35, t, 0.3); for (let i = 0; i < 6; i++) { const f = 260 + i * 55, o = osc('sawtooth', f, t + Math.random() * 0.09, 0.42, { gain: 0.022, a: 0.1, rel: 0.4, filter: { type: 'bandpass', freq: 850, q: 1.2 }, pan: i / 3 - 0.8 }); o.frequency.exponentialRampToValueAtTime(f * (i % 2 ? 1.3 : 0.82), t + 0.6); } },
+  });
   function playBuffer(buf, t, { gain = 0.85, offset = 0, rate = 1, pan = 0, dest = sfxBus } = {}) {
     const src = ctx.createBufferSource(); src.buffer = buf; src.playbackRate.value = rate;
     const g = ctx.createGain(); g.gain.value = gain;
@@ -245,7 +293,9 @@ export function createAudio({ assetBase = DEFAULT_BASE } = {}) {
     if (file && !buffers.has(file)) loadFile(file); // next time
     const fn = SFX[name] || SFX[SYNTH_STANDIN[name]];
     if (!fn) return;
-    try { fn(ctx.currentTime + 0.02, opts); } catch (e) { console.warn('sfx', name, e); }
+    const k = (LEVEL[name] ?? 1) * (opts?.gain ?? 1), bus = sfxBus;
+    if (k !== 1) { sfxBus = ctx.createGain(); sfxBus.gain.value = k; sfxBus.connect(bus); } // (the cue's own fader)
+    try { fn(ctx.currentTime + 0.02, opts); } catch (e) { console.warn('sfx', name, e); } finally { sfxBus = bus; }
   }
 
   // ---- music bed --------------------------------------------------------------------------------

@@ -2,6 +2,7 @@
 // Reads its data from <script type="application/json" id="mr-data">. No fetch, no server.
 // URL: ?shot=1 (harness: no controls, manual loop, no autoplay)
 import { createRaceView } from '../index.js';
+import { createAudio } from '../../../shared/sfx.js';
 
 const D = JSON.parse(document.getElementById('mr-data').textContent);
 const qs = new URLSearchParams(location.search);
@@ -28,7 +29,11 @@ function tickSubs() {
   const b = view._debug.b;
   if (sub && (b > sub.until || b < sub.at - 0.5)) { subs.innerHTML = ''; sub = null; }
 }
+const audio = createAudio();
 const onEvent = (e) => {
+  if (e.kind === 'countdown') return void audio.play(e.n === 0 ? 'go' : 'beep');
+  if (e.kind === 'sfx') { audio.play(e.name, { gain: e.gain }); if (e.name === 'gasp') setTimeout(() => audio.play('crowd', { dur: 2.6, peak: 0.24 }), 450); return; }
+  if (e.type === 'finish' || e.type === 'final_stretch') audio.play('crowd', { dur: 5, peak: 0.4 });
   if (e.kind !== 'commentary' || !e.text) return;
   // a hijink line has the floor for its few seconds
   if (sub && sub.pri === 3 && !e.hijink && view._debug.b < sub.until) return;
@@ -38,6 +43,7 @@ const onEvent = (e) => {
 // ---- flow: title card -> race (flyover, countdown) -> podium ----
 let state = 'title', finished = false;
 function startRace() {
+  audio.unlock();
   $('title').classList.add('gone'); $('end').classList.remove('on'); clearTimeout(truthTimer); $('truth').classList.remove('on');
   state = 'race'; finished = false; subs.innerHTML = ''; sub = null;
   view.setPaused(false, { market: false });

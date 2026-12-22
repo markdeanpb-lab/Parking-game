@@ -14,7 +14,7 @@ import { makeStage, env } from './stage.js';
 import { ACTS as KINDS } from './acts.js';
 import { boardOf } from './boards.js';
 
-const POST = 0.45; // props linger a moment after a gag (never past a jump of the clock)
+const POST = 2.2; // props linger a moment after a gag (never past a jump of the clock)
 const u0 = 'min(1vw,1.78vh)';
 const CSS = `.mrh-chip{position:absolute;left:50%;bottom:calc(${u0}*9.6);transform:translateX(-50%) skewX(-8deg) scale(.6);opacity:0;transition:opacity .18s,transform .22s cubic-bezier(.3,1.6,.5,1);
   background:#ffd23f;color:#14183c;border:calc(${u0}*.32) solid #14183c;border-radius:calc(${u0}*.8);padding:calc(${u0}*.15) calc(${u0}*1.3);
@@ -26,10 +26,11 @@ body.callui .mrh-warn{display:none}
 .mrh-chip b{display:inline-flex;align-items:center;justify-content:center;width:1.25em;height:1.25em;border-radius:50%;margin-right:.35em;border:calc(${u0}*.2) solid #14183c;vertical-align:-.2em;font-size:.85em;animation:mrhflash .4s steps(2) 5}
 .mrh-chip small{font-size:.62em;opacity:.95;margin-left:.45em}
 @keyframes mrhflash{50%{transform:scale(1.35)}}
-.mrh-warn{position:absolute;left:50%;top:calc(${u0}*1.2);transform:translateX(-50%) translateY(-260%);transition:transform .3s cubic-bezier(.3,1.5,.5,1);display:flex;align-items:center;gap:calc(${u0}*.7);
+.mrh-warn{position:absolute;left:50%;bottom:calc(${u0}*9.4);opacity:0;transform:translateX(-50%) scale(.6);transition:opacity .15s,transform .3s cubic-bezier(.3,1.6,.5,1);display:flex;align-items:center;gap:calc(${u0}*.7);
   background:#14183c;color:#ffd23f;border:calc(${u0}*.25) solid #ffd23f;border-radius:calc(${u0}*1);padding:calc(${u0}*.3) calc(${u0}*1.2) calc(${u0}*.35) calc(${u0}*.6);
   font-family:var(--font-display,"Lilita One","Arial Black",sans-serif);font-size:calc(${u0}*2.1);pointer-events:none;z-index:5;white-space:nowrap;box-shadow:0 calc(${u0}*.4) 0 rgba(0,0,0,.35)}
-.mrh-warn.on{transform:translateX(-50%)}
+.mrh-chip:not(.on),.mrh-warn:not(.on){transition-duration:.06s}
+.mrh-warn.on{opacity:1;transform:translateX(-50%)}
 .mrh-warn i{font-style:normal;display:inline-flex;align-items:center;justify-content:center;width:calc(${u0}*2.2);height:calc(${u0}*2.2);border-radius:50%;background:#ffd23f;color:#14183c;animation:mrhblink .5s steps(2) infinite}
 .mrh-warn.backed{border-color:#ff3d5a;color:#fff}.mrh-warn.backed i{background:#ff3d5a;color:#fff}
 @keyframes mrhblink{50%{opacity:.25}}`;
@@ -87,10 +88,11 @@ export function createHijinks(ctx) {
       const bd = boardOf(h); (bd?.sfx || []).forEach(([t, name, gain], i) => { const key = `${h.id}s${i}`; if (u >= t && !said.has(key)) { said.add(key); if (u < t + 0.4) ctx.emit?.({ kind: 'sfx', name, gain: gain ?? 1, hijink: h.id }); } });
       if (bd?.crowd && u >= bd.crowd[0] && !said.has(`${h.id}o`)) { said.add(`${h.id}o`); if (u < bd.crowd[0] + 0.4) ctx.emit?.({ kind: 'sfx', name: 'gasp', gain: 1, hijink: h.id }); }
       // DOM: uh-oh (telegraph), caption (gag), consequence (after the pass)
-      if (b >= tel(h) && b < beat(h) - 0.3) wn = h;
+      const hitU = Math.max(0.6, Math.min(bd?.hit ?? 1, bt - 0.4)); // one message at a time, always in the same place: uh-oh, what happened, what it cost
+      if (b >= tel(h) && u < hitU - 0.1) wn = h;
       if (b >= tel(h) + 0.1 && u < 0.2 && !said.has(`${h.id}w`) && h.warnLine?.text) { said.add(`${h.id}w`); ctx.emit?.({ kind: 'commentary', text: h.warnLine.text, speaker: h.warnLine.speaker, priority: 3, hijink: h.id, broadcastS: b }); }
       const nm = String(h.name || ctx.pubById[h.who]?.shortName || ctx.pubById[h.who]?.nickname || '').toUpperCase();
-      if (u >= 0.2 && u < 3.2) cap = { key: `${h.id}c`, html: `${esc(h.caption)} · ${esc(nm)}`, cls: '' };
+      if (u >= hitU && u < Math.min(hitU + 2.6, bt + 0.5)) cap = { key: `${h.id}c`, html: `${esc(h.caption)} · ${esc(nm)}`, cls: '' };
       if (h.consequence && u >= bt + 0.6 && u < h.untilBroadcastS - h.atBroadcastS) {
         const q = h.consequence, lose = q.type === 'lose';
         const av = (h.backers || []).map((n) => avatarOf(n)).filter(Boolean)[0];

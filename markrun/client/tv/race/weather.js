@@ -60,8 +60,8 @@ function palette(vis) {
         particles: { kind: 1, n: 260, vel: [0.4, -0.7, 0.2], sway: 0.7, size: 0.2, cols: [0xffc2dc, 0xffe3ee, 0xffffff, 0xff9fc8] } });
   }
   // the lens and the colourist: shadows / highlights / saturation / glare per season
-  P.grade = { winter: { sat: 1.1, shadow: [0.9, 0.97, 1.16], high: [1.03, 1.0, 0.97], sun: 0xffd9a8, glare: 0.4 }, summer: { sat: 1.16, shadow: [0.94, 0.98, 1.1], high: [1.05, 1.0, 0.93], sun: 0xffe0a0, glare: 0.34 },
-    autumn: { sat: 1.12, shadow: [0.92, 0.93, 1.14], high: [1.06, 1.0, 0.9], sun: 0xffb868, glare: 0.5 } }[vis.season] || { sat: 1.14, shadow: [0.93, 0.98, 1.1], high: [1.03, 1.0, 0.96], sun: 0xffe6b0, glare: 0.32 };
+  P.grade = { winter: { sat: 1.1, shadow: [0.9, 0.97, 1.16], high: [1.03, 1.0, 0.97], sun: 0xffd9a8, glare: 0.22 }, summer: { sat: 1.16, shadow: [0.94, 0.98, 1.1], high: [1.05, 1.0, 0.93], sun: 0xffe0a0, glare: 0.2 },
+    autumn: { sat: 1.12, shadow: [0.92, 0.93, 1.14], high: [1.06, 1.0, 0.9], sun: 0xffb868, glare: 0.24 } }[vis.season] || { sat: 1.14, shadow: [0.93, 0.98, 1.1], high: [1.03, 1.0, 0.96], sun: 0xffe6b0, glare: 0.18 };
   P.rim = { winter: [0.62, 0.78, 1.1], autumn: [1.0, 0.72, 0.45], summer: [0.8, 0.88, 1.0] }[vis.season] || [0.65, 0.82, 1.0];
   switch (vis.weather) {
     case 'rain':
@@ -212,7 +212,7 @@ export function buildWeather({ scene, world, hemi, sun, sunDir, C, visual }) {
   const puffs = [];
   let puffTex = null;
   if (P.breath) {
-    puffTex = canvasTexture(64, 64, (g, w, h) => { g.beginPath(); g.arc(32, 32, 26, 0, 7); g.fillStyle = 'rgba(255,255,255,0.95)'; g.fill(); g.lineWidth = 3; g.strokeStyle = 'rgba(150,170,200,0.6)'; g.stroke(); g.beginPath(); g.arc(24, 24, 9, 0, 7); g.fillStyle = '#fff'; g.fill(); });
+    puffTex = canvasTexture(64, 64, (g) => { const q = g.createRadialGradient(32, 32, 2, 32, 32, 31); q.addColorStop(0, 'rgba(255,255,255,0.9)'); q.addColorStop(0.55, 'rgba(255,255,255,0.5)'); q.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = q; g.fillRect(0, 0, 64, 64); });
     disposables.push(puffTex);
   }
   function puffFor(runner) {
@@ -254,7 +254,7 @@ export function buildWeather({ scene, world, hemi, sun, sunDir, C, visual }) {
         const side = (sp.userData.side ??= (L.sprites.indexOf(sp) % 2 ? 1 : -1));
         tmp.copy(r.root.position).addScaledVector(fwd, 0.6 + a * 0.2); tmp.x += fwd.z * side * (0.3 + a * 0.35); tmp.z -= fwd.x * side * (0.3 + a * 0.35);
         tmp.y += r.height - 0.82 + a * 0.3;
-        sp.position.copy(tmp); sp.scale.setScalar(0.16 + a * 0.38); sp.material.opacity = 0.85 * (1 - a / 1.1);
+        sp.position.copy(tmp); sp.scale.setScalar(0.1 + a * 0.34); sp.material.opacity = 0.2 * (1 - a / 1.1);
       }
     }
   }

@@ -1309,6 +1309,7 @@ function raceScreen(st) {
       if (tok.cancelled || !e) return;
       log({ type: 'race-event', e: e.type || 'line', text: e.text });
       if (e.kind === 'countdown') { audio.play(e.n === 0 ? 'go' : 'beep'); if (e.n === 0) { audio.play('horn'); audio.play('crowd', { dur: 3, peak: 0.28 }); startRaceBed(); } return; }
+      if (e.kind === 'sfx') { audio.play(e.name, { gain: e.gain }); if (e.name === 'gasp') setTimeout(() => audio.play('crowd', { dur: 2.6, peak: 0.24 }), 450); return; }
       if (e.kind === 'photo_finish') { audio.play('stamp'); audio.play('heartbeat', { beats: 5 }); say("It's a photo finish! Hold your breath!", 'pam', 3); return; }
       if (e.kind === 'winner_replay_done') { showStamps(); return; }
       if (e.text && (e.kind === 'commentary' || !e.type)) {

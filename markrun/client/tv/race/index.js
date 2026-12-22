@@ -59,6 +59,7 @@ import { createHijinks } from './hijinks/index.js';
 import { timeAtDistance, raceToBroadcast } from '../../../server/game/raceplan.mjs';
 import { createHud, ordText, shortOf, backerInfo } from './hud.js';
 import { buildFunfair } from './funfair.js';
+import { rigOf } from './hijinks/kit.js';
 import { outlineUniforms, disposeMaterialCache, toon, mesh, canvasTexture } from './toon.js';
 import { buildPodium } from './podium.js';
 import { buildDressing } from './dressing.js';
@@ -251,6 +252,8 @@ export function createRaceView(container, opts = {}) {
         return { left: r.left - cr.left, right: right - cr.left, top: r.top - cr.top, bottom: bottom - cr.top };
       }); _rectsAt = wall; } return _rects; };
   const tagState = {}; let lastTagShot = null;
+  const headP = new THREE.Vector3(), heads = {};
+  const headY = (r) => { const h = heads[r.id ?? r.info?.id] ||= rigOf(r).head; return h.getWorldPosition(headP).y; };
   function hudState(st, showTags = true) {
     camera.updateMatrixWorld(); // project with this frame's camera (not last frame's)
     const w = canvas.clientWidth, h = canvas.clientHeight;
@@ -264,6 +267,7 @@ export function createRaceView(container, opts = {}) {
     for (const id of ids) {
       const r = runners[id];
       proj.set(r.root.position.x, r.root.position.y + r.height + (r.popping ? 1.4 : 0.5), r.root.position.z); // above any emote bubble
+      if (hjIds.has(id)) proj.y = Math.max(proj.y, headY(r) + 1.45); // (a flying runner takes his name up with him)
       const dist = proj.distanceTo(camera.position);
       proj.project(camera);
       const pxTall = (r.height / Math.max(0.1, dist)) * focal;
@@ -315,6 +319,11 @@ export function createRaceView(container, opts = {}) {
             if (Math.abs(dx) < tw * 1.3 && box.l + dx >= 0 && box.r + dx <= w) { box.l += dx; box.r += dx; t.x += dx; }
             else { const dy = rc.bottom + pad - box.t; box.t += dy; box.b += dy; t.y += dy; }
           }
+          // the rival's name keeps off the face of whoever it's happening to
+          { const o = tags.find((x) => x !== t && x.hj && x.want && x.dist < t.dist && placed.length); if (o) { const f = { l: o.x - o.px * 0.17, r: o.x + o.px * 0.17, t: o.y, b: o.y + o.px * 0.62 }; if (hit(box, f, 0)) { const dx = t.x >= o.x ? f.r + 6 - box.l : f.l - 6 - box.r; if (box.l + dx > 4 && box.r + dx < w - 4) { box.l += dx; box.r += dx; t.x += dx; } } }
+          // two of them side by side, never one on top of the other
+          for (const p of placed) if (hit(box, p)) { const right = (box.l + box.r) >= (p.l + p.r), dx = right ? p.r + 8 - box.l : p.l - 8 - box.r; if (box.l + dx > 4 && box.r + dx < w - 4) { box.l += dx; box.r += dx; t.x += dx; } else { const dy = p.b + 8 - box.t; box.t += dy; box.b += dy; t.y += dy; } }
+          for (const rc of rects) if (hit(box, { l: rc.left, r: rc.right, t: rc.top, b: rc.bottom }, pad)) { const dy = rc.bottom + pad - box.t; if (dy < h * 0.3) { box.t += dy; box.b += dy; t.y += dy; } } }
           placed.push(box); t.mini = false; ok = true; break;
         }
         if (placed.some((p) => hit(box, p))) continue;
@@ -373,7 +382,17 @@ export function createRaceView(container, opts = {}) {
       });
     }
   }
+  // a soft contact shadow under every runner: it stays on the road and thins out when he leaves it
+  const blobTex = canvasTexture(64, 64, (g) => { const q = g.createRadialGradient(32, 32, 2, 32, 32, 31); q.addColorStop(0, 'rgba(20,24,60,0.75)'); q.addColorStop(0.5, 'rgba(20,24,60,0.4)'); q.addColorStop(1, 'rgba(20,24,60,0)'); g.fillStyle = q; g.fillRect(0, 0, 64, 64); });
+  const blobGeo = new THREE.PlaneGeometry(1.7, 1.7).rotateX(-Math.PI / 2);
+  const blobs = ids.map((id) => { const m = new THREE.Mesh(blobGeo, new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 })); m.renderOrder = 1; scene.add(m); return { id, m }; });
+  const bodyP = new THREE.Vector3();
+  function placeBlobs() {
+    for (const { id, m } of blobs) { const r = runners[id]; m.visible = r.root.visible && mode === 'race'; if (!m.visible) continue;
+      const p = r.root.position, g = C.heightAt(p.x, p.z) + 0.165; bodyP.set(0, 0, 0); (r.body || r.root.children[0]).getWorldPosition(bodyP); const lift = Math.max(0, bodyP.y - g + 0.1); m.position.set(p.x, g, p.z); m.scale.setScalar(1 + lift * 0.18); m.material.opacity = 0.9 / (1 + lift * 0.9); }
+  }
   function scaleRings() {
+    placeBlobs();
     for (const id of ids) { const g = rings[id]; if (!g || !g.children.length) continue; const d = camera.position.distanceTo(runners[id].root.position); g.scale.setScalar(THREE.MathUtils.clamp(d * 0.016, 0.9, 3.2)); const p = runners[id].root.position; g.position.y = mode === 'race' ? Math.min(0, C.heightAt(p.x, p.z) + 0.16 - p.y) : 0; } // (a flying runner leaves his ring on the road)
   }
   updateRings();
@@ -693,6 +712,8 @@ export function createRaceView(container, opts = {}) {
       const inShot = ds.filter((d) => Math.abs(d - lk) < 18); const lo = inShot[0] ?? lk, hi = inShot.at(-1) ?? lk;
       f = (lo + hi) / 2; range = (hi - lo) / 2 + 3 + f * 0.05;
       dof = WIDE_SHOTS.has(sh?.type) ? 0.12 : THREE.MathUtils.clamp(1.2 - fov / 42, 0.3, 1); near = WIDE_SHOTS.has(sh?.type) ? 0 : 0.9;
+      // a gag's own camera: the threat first, sharp and close, then the pull to whoever is about to meet it
+      if (sh?.type === 'gagset' && !replay) { const u = b - sh.u0; near = 0.25; if (u < 1.25) { f = sh.q.al; range = 1.6; dof *= 0.8; } }
       if (sh?.focus === 'deep') { dof *= 0.35; near *= 0.3; }
     } else if (mode === 'podium' && podium) { f = camera.position.distanceTo(podium.center); range = 5; dof = 0.6; near = 0.4; }
     else if (mode === 'intro') { const fl = introState?.idx === -1; f = fl ? 60 : 5.5; range = fl ? 80 : 1.6; dof = fl ? 0 : 0.85; near = 0; }
@@ -825,7 +846,7 @@ export function createRaceView(container, opts = {}) {
   function dispose() {
     disposed = true; cancelAnimationFrame(raf);
     ro?.disconnect(); window.removeEventListener('resize', resize);
-    for (const id in rings) for (const c of rings[id].children) c.material.dispose(); ringGeo.dispose();
+    for (const id in rings) for (const c of rings[id].children) c.material.dispose(); ringGeo.dispose(); for (const { m } of blobs) { scene.remove(m); m.material.dispose(); } blobGeo.dispose(); blobTex.dispose();
     clearPodium();
     for (const id of ids) { scene.remove(runners[id].root); runners[id].dispose(); }
     hij.dispose(); crowd.dispose(); weather.dispose(); funfair?.dispose(); dressing.dispose(); world.dispose(); hud.dispose();

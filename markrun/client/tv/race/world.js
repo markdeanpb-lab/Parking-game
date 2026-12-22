@@ -187,7 +187,9 @@ export function buildWorld(scene, C, opts) {
 
   // ---------- terrain mesh ----------
   const farMats = [];
-  const groundU = { uGrassTint: { value: new THREE.Color(1, 1, 1) }, uFrost: { value: 0 }, uWet: { value: 0 }, uLitter: { value: 0 } };
+  const groundU = { uGrassTint: { value: new THREE.Color(1, 1, 1) }, uFrost: { value: 0 }, uWet: { value: 0 }, uLitter: { value: 0 }, uCloudT: { value: 0 }, uCloudK: { value: 0.5 } };
+  // big soft cloud shadows sailing over the whole park (grass and tarmac alike): `cs` is the shade at a world position
+  const CLOUD_GLSL = `uniform float uCloudT; uniform float uCloudK;\nfloat ch(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }\nfloat cn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(ch(i), ch(i + vec2(1, 0)), f.x), mix(ch(i + vec2(0, 1)), ch(i + vec2(1, 1)), f.x), f.y); }\nvec3 cloudShade(vec2 w) { vec2 q = w / 62.0 + vec2(uCloudT * 0.028, uCloudT * 0.011); float n = 0.68 * cn(q) + 0.32 * cn(q * 2.3 + 7.0); return mix(vec3(1.0), vec3(0.60, 0.68, 0.86), uCloudK * smoothstep(0.52, 0.62, n)); }\n`;
   const themeRefs = { groundU, crowns: [], flags: null, poles: null, rope: null, tufts: null, flowers: null };
   {
     const n = T.nx * T.nz; const pos = new Float32Array(n * 3), uv = new Float32Array(n * 2);
@@ -224,7 +226,7 @@ export function buildWorld(scene, C, opts) {
       sh.uniforms.uDetail = { value: detail }; sh.uniforms.uBlades = { value: blades };
       Object.assign(sh.uniforms, groundU);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPos; uniform sampler2D uDetail; uniform sampler2D uBlades;\nfloat vh(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }\nfloat vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(vh(i), vh(i + vec2(1, 0)), f.x), mix(vh(i + vec2(0, 1)), vh(i + vec2(1, 1)), f.x), f.y); }\nuniform vec3 uGrassTint; uniform float uFrost; uniform float uWet; uniform float uLitter;')
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\n' + CLOUD_GLSL + 'varying vec3 vWPos; uniform sampler2D uDetail; uniform sampler2D uBlades;\nfloat vh(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }\nfloat vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(vh(i), vh(i + vec2(1, 0)), f.x), mix(vh(i + vec2(0, 1)), vh(i + vec2(1, 1)), f.x), f.y); }\nuniform vec3 uGrassTint; uniform float uFrost; uniform float uWet; uniform float uLitter;')
         .replace('#include <map_fragment>', `#include <map_fragment>
           float dd = length(vWPos - cameraPosition);
           float d1 = texture2D(uDetail, vWPos.xz / 3.0).r, d2 = texture2D(uDetail, vWPos.xz / 11.0).r;
@@ -241,10 +243,11 @@ export function buildWorld(scene, C, opts) {
           turf *= 1.0 + 0.95 * bl;
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * turf, gm);
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * uGrassTint, gm);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.93, 0.98) * (0.86 + 0.2 * d1), gm * uFrost * smoothstep(0.30, 0.62, pn + 0.25 * (d2 - 0.5)) * 1.15);
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.80, 1.04, 1.22) * 0.62 + vec3(0.26, 0.38, 0.44) * (0.8 + 0.4 * d1), clamp(gm * uFrost * (0.22 + 0.78 * smoothstep(0.44, 0.66, pn + 0.22 * (d2 - 0.5))) * (0.75 + 0.5 * d1), 0.0, 0.85));
           diffuseColor.rgb *= 1.0 - uWet * 0.18;
           float lf = step(0.62, texture2D(uDetail, vWPos.xz / 1.7 + 0.37).r) * step(0.5, d2);
-          diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.85, 0.42, 0.12), vec3(0.95, 0.72, 0.18), d1), gm * lf * uLitter);`);
+          diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.85, 0.42, 0.12), vec3(0.95, 0.72, 0.18), d1), gm * lf * uLitter);
+          diffuseColor.rgb *= cloudShade(vWPos.xz);`);
     };
     tmat.customProgramCacheKey = () => 'terrain-detail-theme';
     const m = mesh(geo, tmat, { cast: false });
@@ -279,7 +282,14 @@ export function buildWorld(scene, C, opts) {
     const geos = [];
     for (const rb of C.ribbons) geos.push(ribbonGeometry(rb));
     const geo = mergeGeometries(geos);
-    const m = mesh(geo, toon(0xffffff, { map: pathTex }), { cast: false });
+    const pmat = toon(0xffffff, { map: pathTex });
+    pmat.onBeforeCompile = (sh) => {
+      sh.uniforms.uCloudT = groundU.uCloudT; sh.uniforms.uCloudK = groundU.uCloudK;
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\n' + CLOUD_GLSL).replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= cloudShade(vWPos.xz);');
+    };
+    pmat.customProgramCacheKey = () => 'path-clouds';
+    const m = mesh(geo, pmat, { cast: false });
     m.name = 'path'; add(m); pathMatRef = m.material;
     const skirtGeo = mergeGeometries(C.ribbons.map((rb) => ribbonGeometry(rb, true)));
     const sk = mesh(skirtGeo, toon(0x5a6582), { cast: false }); add(sk);
@@ -798,7 +808,7 @@ ${THREE.ShaderChunk.fog_fragment}
   themeRefs.hills = instanced(new THREE.SphereGeometry(1, 24, 12), toon(0x6cc77a), hills, { cast: false, colors: hills.map((_, i) => [0x7acb7f, 0x5fb985, 0x8fd18a][i % 3]) });
 
   function update(t) {
-    waterU.uTime.value = t;
+    waterU.uTime.value = t; groundU.uCloudT.value = t;
     for (const b of boats) { b.g.position.y = (C.lake?._waterLevel ?? 0) + 0.1 + Math.sin(t * 1.7 + b.ph) * 0.08; b.g.rotation.z = Math.sin(t * 1.3 + b.ph) * 0.06; b.g.rotation.y = b.a + Math.sin(t * 0.1 + b.ph) * 0.4; }
     if (cloudMesh) cloudMesh.position.x = Math.sin(t * 0.01) * 40 + t * windU.value * 6;
   }

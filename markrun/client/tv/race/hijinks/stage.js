@@ -80,7 +80,9 @@ export function makeStage(k, h, { T, B, D }) {
     // a comic impact: spiky flash with (at most) one word in it
     bang(text = '', { bg = '#ffd23f', size = 1.5, dur = 0.65 } = {}) {
       const s = sprite(bag, bubbleTexture(bag, text, { burst: true, w: 512, h: 400, size: 116, bg }), size, 1.28); root.add(s); s.visible = false;
-      return (t, p) => { s.visible = t >= 0 && t < dur; if (!s.visible) return; s.position.copy(p); popScale(s, t, 0, 0.16); s.material.rotation = 0.12 * spring(t, 26, 6); s.material.opacity = 1 - smooth(dur - 0.15, dur, t); };
+      const cr = V(), q = V();
+      // (it goes off beside the action, on the side he's come from: never over a face, a name tag or the gag itself)
+      return (t, p) => { s.visible = t >= 0 && t < dur; if (!s.visible) return; s.position.copy(p); if (text) { cr.setFromMatrixColumn(k.camera.matrixWorld, 0); q.copy(S.f.fwd); const sd = cr.dot(q) > 0 ? -1 : 1; s.position.addScaledVector(cr, sd * (1.35 + size * 0.45)).add(V(0, -0.55, 0)); s.position.addScaledVector(q.copy(k.camera.position).sub(p).normalize(), 0.6); } popScale(s, t, 0, 0.16); s.material.rotation = 0.12 * spring(t, 26, 6); s.material.opacity = 1 - smooth(dur - 0.15, dur, t); };
     },
     // n bits thrown from a point under gravity; they bounce once and shrink away
     burst({ n = 14, colour = '#ffffff', geo = null, v = 3, up = 4, g = 9, life = 1.2, size = 0.14, fwd = 0, floor = true, spin = 9 } = {}) {

@@ -337,6 +337,10 @@ export function buildShotList({ plan, sim, backedIds = [], C, world, funfair, hi
       const sa = i ? at + q.a : a, sb = i === bd.shots.length - 1 ? b : at + q.b; if (sb - sa < 0.2) continue;
       const s = { type: q.set != null ? 'gagset' : 'gagrig', a: sa, b: sb, u0: at + q.a, u1: at + q.b, q, h, ids: q.on === 'other' && h.other ? [h.other] : q.on === 'pair' ? ids : [h.who], who: h.who, key: `hj:${h.id}`, kind: 'hijink', prio: 1, hard: true, reason: `hijink: ${h.kind} (${h.who}) shot ${i + 1}` };
       if (side == null) side = boardSide(h, bd); s.side = side;
+      // somebody else about to run straight through a standing camera: go with a moving one instead
+      if (q.set != null) { const st1 = S(at + q.set).byId[h.who], cx = st1.x + st1.tx * q.al - st1.tz * q.ac * side, cz = st1.z + st1.tz * q.al + st1.tx * q.ac * side; let bad = false;
+        for (let t = sa; t <= sb; t += 0.1) for (const id in S(t).byId) { if (id === h.who || id === h.other) continue; const o = S(t).byId[id]; if (Math.hypot(o.x - cx, o.z - cz) < 7.5) bad = true; }
+        if (bad && i === 0) { s.type = 'gagrig'; s.q = { a: q.a, b: q.b, on: 'who', from: { az: 30, d: 13, h: 1.2, frac: 0.3, la: 1.6, lu: 1.5 }, to: { az: 38, d: 11, h: 1.2, frac: 0.34, la: 1.6, lu: 1.5 } }; } }
       out.push(s); famTime.close += sb - sa;
     }
     cur = null; prevT = 'gagrig'; lastSeen[h.who] = b; if (h.other) lastSeen[h.other] = b;
