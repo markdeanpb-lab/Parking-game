@@ -43,14 +43,14 @@ export function highlightClock(plan, { gags = plan.hijinks || [], backedIds = []
   };
   const cost = (a, b) => { let c = 0; for (let i = Math.max(0, a); i < Math.min(N, b); i++) c += inv(i); return c; };
   // ---- what we must show ----
-  const keep = [[0, 40], [lead(HILL_M[1] - 25), N], ...W.map((x) => [x.tel - 1.2, x.until + 2])];
+  // (halfway is always on air: the halfway market opens there and its prices must match what's on screen)
+  const keep = [[0, 40], [lead(LAP_M) - 6, lead(LAP_M) + 5], [lead(HILL_M[1] - 25), N], ...W.map((x) => [x.tel - 1.2, x.until + 2])];
   const norm = (K) => { const o = []; for (const [a, b] of K.map(([a, b]) => [Math.max(0, Math.floor(a)), Math.min(N, Math.ceil(b))]).sort((x, y) => x[0] - y[0])) { if (o.length && a - o.at(-1)[1] < 14) o.at(-1)[1] = Math.max(o.at(-1)[1], b); else o.push([a, b]); } return o; };
   const total = (K) => norm(K).reduce((s, [a, b]) => s + cost(a, b), 0);
   // ---- what we'd like to show, best first, while there's time ----
   const E = plan.events || [], cand = [];
   const hero = (m) => { const t = PR.filter((r) => backedIds.includes(r.id)).map((r) => timeAtDistance(r.progress, m)); return t.length && Math.min(...t) - lead(m) < 25 ? Math.min(...t) : lead(m); };
   const h1 = hero(HILL_M[0]); cand.push({ s: 6, a: h1 - 5, b: h1 + 21 });                       // the Hill, first time up
-  cand.push({ s: 4.4, a: lead(LAP_M) - 11, b: lead(LAP_M) + 7 });                               // the bell
   cand.push({ s: 3.4, a: lead(1000) - 9, b: lead(1000) + 9 }, { s: 3.0, a: lead(3150) - 9, b: lead(3150) + 9 }); // where is everyone?
   for (const e of E) {
     const by = e.type === 'lead_change' ? e.to : e.by, on = e.type === 'lead_change' ? e.from : e.on;

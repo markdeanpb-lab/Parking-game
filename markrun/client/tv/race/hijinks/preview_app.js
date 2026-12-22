@@ -84,5 +84,6 @@ addEventListener('keydown', (e) => { if (e.key === ' ') { e.preventDefault(); to
 // the title card, then go
 $('tMark').textContent = D.backers.Mark; $('tJo').textContent = D.backers.Jo;
 window.__start = startRace; window.__say = say; window.__tick = tickSubs;
-if (!SHOT) setTimeout(startRace, 3600);
+// starts on a click or a key: browsers only allow sound after one
+if (!SHOT) { $('title').style.cursor = 'pointer'; $('title').addEventListener('click', () => { if (state === 'title') startRace(); }); }
 window.__ready = true;

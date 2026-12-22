@@ -1136,6 +1136,7 @@ function raceScreen(st) {
       const prevN = lastNet[p.id];
       lastNet[p.id] = n;
       row.classList.toggle('neg', n < 0);
+      bEl.style.fontSize = `${Math.min(37, Math.floor(37 * 7 / signedMoney(n).length))}px`; // (a five-figure long shot still fits beside the avatar)
       if (prevN == null) { bEl.textContent = signedMoney(n); continue; }
       countUp(bEl, prevN, n, 600, (x) => signedMoney(x));
       row.classList.remove('up', 'down'); void row.offsetWidth; row.classList.add(n > prevN ? 'up' : 'down');

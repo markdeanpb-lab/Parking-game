@@ -140,3 +140,12 @@
 - **Performance:** the 3D scene is no longer drawn behind the betting screen (it was costing a full render every frame, just as the voices were being prepared). The full 3D end-to-end test now passes, halfway market included.
 - **Removed:** the pausing cutscenes, the memory-moment questions and their dead code and styles. Sections above that mention them are history.
 - **Not verified by a person or on real hardware:** comic timing and sound, frame rate, voice speed, and itch.io itself with two real phones.
+
+## Iteration 7: the broadcast and the live gags rebuilt (December 2026)
+- **Clock:** the race is now an edited highlights show (`server/game/highlights.mjs`): sprint speed on air, real time round each gag, quiet stretches cut.
+- **Camera:** a director with fixed course cameras, drones, chases, a Hill sequence and head-on finish coverage; operator movement, focus pulls and shake. The finish camera frames the leader head to toe through the line.
+- **Picture:** post-processing (depth of field, glow, grading), cloud shadows, contact shadows.
+- **Broadcast graphics:** a virtual gap line on the road with the real gap in seconds, kilometre splits, a stinger over each cut. Name tags never shrink to a number.
+- **Gags:** all 18 restaged as set-up, threat, hit and consequence, each with its own props, cameras and word bubbles, plus about 40 synthesised sound effects levelled against each other.
+- **Checked by:** still frames of all 18 gags and of the regular coverage in headless Chromium. Not judged by a person: comic timing, how the sounds land, and frame rate on a real computer.
+- No independent review was run on this iteration.

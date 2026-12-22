@@ -103,9 +103,9 @@ body.shot #ctl,body.shot #end{display:none!important}
 <body>
 <div id="stage"></div>
 <div id="subs"></div>
-<div id="title"><div class="logo">MARKRUN</div><div class="tag">Hijinks preview v2</div>
+<div id="title"><div class="logo">MARKRUN</div><div class="tag">Race preview</div>
   <div class="who"><div><span class="av" style="background:#ffb000">🦊</span><span>Mark backs <b id="tMark"></b><small>20 ${esc(pub.currency?.symbol || 'pp')} to win</small></span></div><div><span class="av" style="background:#ff6fb5">🐼</span><span>Jo backs <b id="tJo"></b><small>20 ${esc(pub.currency?.symbol || 'pp')} to win</small></span></div></div>
-  <div class="go">${esc(pub.title || '')}</div></div>
+  <div class="go">${esc(pub.title || '')}</div><div class="tag" style="background:#2ec27e">▶ Click to start (sound on)</div></div>
 <div id="ctl"><button id="bPlay">Pause</button><button id="bRestart">Restart</button><button id="bNext">Next hijink</button><button id="bSpeed">1x</button></div>
 <div id="end"><button id="bAgain">Watch again</button></div>
 <div id="truth"><div class="h"></div><div class="c"></div><div class="t"></div></div>

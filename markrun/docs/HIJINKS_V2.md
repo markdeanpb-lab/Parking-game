@@ -16,8 +16,8 @@ Fable's v1 review is folded in.
 
 Code:
 - `server/game/hijinks.mjs` is the planner.
-- `server/game/raceplan.mjs` has `retimeForWindows`, the eased clock.
-- `client/tv/race/hijinks/index.js` is playback.
+- `server/game/highlights.mjs` is the highlights clock.
+- `client/tv/race/hijinks/boards.js` storyboards each gag (cameras, word bubbles, sound cues), `acts.js` performs it on the `stage.js` toolkit, and `index.js` is playback.
 - `tools/build_hijinks_preview.mjs` builds `release/hijinks-preview-v2.html`.
 
 Tests are in `tests/hijinks.test.mjs`.
@@ -128,19 +128,17 @@ Micro-gags must not land within about 2 s of a headline gag, and must be at leas
   - Telegraph-to-end spans never overlap.
   - Nothing before about 11 broadcast seconds, so the gun shot is left alone.
 
-## 4. The clock (real time on the beat)
+## 4. The clock (an edited highlights show)
 
-`retimeForWindows(plan, windows, { maxDurationS })` rebuilds the time map. Each hijink's beat runs at **1 race second per broadcast second**, from 2.2 s before the pass to 1.8 s after (4.5 s and 3.5 s for THE moment). It ramps in and out over 3.5 race seconds either side.
+A 5k lasts twenty-odd minutes and the show has about three. The old clock wound everything between the gags up to 30x, so the field crossed the park at motorway speed. `highlightClock(plan, { gags, backedIds, maxDurationS })` does what television does instead: it cuts.
+- **On air:** 3.2 race seconds per broadcast second, a believable sprint.
+- **Round every gag:** 1 race second per broadcast second, easing in and out.
+- **The run-in:** from 4,500 m the original finale clock, with nothing cut.
+- **Quiet stretches:** jumped in 0.08 s, hidden under a full-screen stinger that names the new distance. They are listed in `timeMap.cuts`. Events inside a cut are flagged `offAir`.
 
-One clock serves every runner, so positions, order and finishing times are untouched (the unit tests check this). Every event and commentary time is recomputed from its race moment.
+One clock serves every runner, so positions, order and finishing times are untouched (the unit tests check this).
 
-To stay within about 3 minutes (178 s plus the 8.5 s pre-roll), the middle of the race is sped up evenly, never more than 1.8x. The start and the finale are untouched.
-
-Each headline gag then plays as:
-1. **Telegraph**, about 2.6 s. The threat comes into view, and the HUD shows the uh-oh chip, for example "⚠ HUGGER (Mark's pick): NO INCLINE BUTTON".
-2. **Gag**, about 1.2 s, while the clock eases down.
-3. **Beat at 1x**, 4 to 8 s.
-4. **Consequence**: the chip and badge with "▲/▼ places · time", the avatar flash, the money line and Pam's retort.
+Every headline gag has the same timing, in broadcast seconds from its telegraph: the threat arrives at 2.6, the place changes hands at 5.0, and it is over at 8.4. THE moment on the run-in runs 2.6, 6.8 and 11.0.
 
 ## 5. Telegraph and labels
 

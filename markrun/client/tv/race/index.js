@@ -833,6 +833,7 @@ export function createRaceView(container, opts = {}) {
     { const shotNow = mode === 'race' && b > 3 ? director?.shot : null, cut = shotNow !== gapShot; gapShot = shotNow;
       hs.gap = gapLine.update(hudDt, { st: mode === 'race' ? st : null, shot: shotNow, cut, quiet: !!replay || freeze > 0 || marketT != null || !sim || b > sim.firstFinishB || gagNear(b),
         at: (id) => ({ x: runners[id].root.position.x, z: runners[id].root.position.z, m: st.byId[id].m }), gapS: (f, r) => st.raceS - timeAtDistance(sim.R.find((x) => x.id === f).progress, st.byId[r].m) }); }
+    hud.root.classList.toggle('mr-mkt', marketT != null); // (the market has its own table)
     hud.update(hudDt, hs);
     hudDt = 0;
     post.render(scene, camera, setLens(), wall);

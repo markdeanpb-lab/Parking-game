@@ -59,6 +59,8 @@ export function inPlayMarket(round) {
     const gapS = Math.max(0, (LAP_M - d) / (d / tStar)); // on-screen: distance behind at the leader's current pace
     return { runnerId: r.id, d, gapS };
   }).sort((a, b) => b.d - a.d);
+  const leader = plan.runners.find((r) => r.id === rows[0].runnerId);
+  const shownGap = (x) => Math.max(0, tStar - timeAtDistance(leader.progress, x.d)); // (the same sum as the race bar on the TV)
   // projected finish = halfway time x (1 + typical lap-two ratio); the rest is lap-two uncertainty
   const mus = rows.map((x) => (tStar + x.gapS) * (1 + ratio));
   const probs = winProbs(mus, sd * 1.15).map((q) => Math.max(q, 0.035)); // cap the drift at about 25/1
@@ -67,7 +69,7 @@ export function inPlayMarket(round) {
   rows.forEach((x, i) => { const o = oddsFromProb(probs[i], margin); odds[x.runnerId] = { win: o.win, display: o.display }; });
   return {
     atM: LAP_M,
-    standings: rows.map((x, i) => ({ runnerId: x.runnerId, place: i + 1, gapS: Math.round(x.gapS * 10) / 10 })),
+    standings: rows.map((x, i) => ({ runnerId: x.runnerId, place: i + 1, gapS: Math.round(shownGap(x) * 10) / 10 })),
     odds,
   };
 }
