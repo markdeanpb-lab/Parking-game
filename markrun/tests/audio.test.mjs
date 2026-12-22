@@ -84,41 +84,6 @@ async function newGame({ mark = true } = {}) {
   await g.start();
   return { g, a, b };
 }
-async function toReveal(g, a, b) {
-  const rid = g.s.round.public.roundId;
-  await g.introDone(rid);
-  await g.lock(a.id, []); await g.lock(b.id, []);
-  await g.revealDone(rid); await g.raceDone(rid);
-  await g.stageDone(0);
-  assert.equal(g.s.phase, 'RESULTS'); assert.equal(g.s.resultsStage, 1);
-  return rid;
-}
-
-test('"Remember this one?" was removed: even with someone ticked as Mark, no question is asked and no bonus is banked', async () => {
-  const { g, a, b } = await newGame();
-  const rid = await toReveal(g, a, b);
-  const order = g.s.results.finishOrder.map((f) => f.runnerId);
-  const before = [g.player(a.id).score, g.player(b.id).score];
-  await g.markAsk(rid, order.at(-1), 0);
-  assert.ok(!g.s.markMoment?.open, 'no memory question opens');
-  assert.equal(g.phoneView(a.id).me.markPrompt, undefined);
-  assert.equal(g.phoneView(b.id).me.markPrompt, undefined);
-  assert.deepEqual([g.player(a.id).score, g.player(b.id).score], before);
-  g.dispose();
-});
-
-test('"Remember this one?" is skipped when nobody is Mark, and only runs in the reveal stage', async () => {
-  const { g, a, b } = await newGame({ mark: false });
-  const rid = await toReveal(g, a, b);
-  await g.markAsk(rid, g.s.results.finishOrder[0].runnerId, 0);
-  assert.equal(g.s.markMoment, null);
-  g.dispose();
-  const m = await newGame();
-  await m.g.markAsk(m.g.s.round.public.roundId, 'r1', 0); // INTRO: ignored
-  assert.equal(m.g.s.markMoment, null);
-  m.g.dispose();
-});
-
 test('voice prefetch: race commentary goes to the TV only, while betting, only with premium voices on', async () => {
   const { g, a, b } = await newGame({ mark: false });
   const rid = g.s.round.public.roundId;

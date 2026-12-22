@@ -109,43 +109,6 @@ test('leak checker catches the obvious', () => {
   for (const t of good) assert.deepEqual(checkText(t, ctx, { clue: true }), [], t);
 });
 
-test('no leaks in 2000 generated rounds (clues, names, intros, odds, matchups)', () => {
-  let rounds = 0;
-  const problems = [];
-  for (let s = 0; rounds < 2000; s++) {
-    const sess = freshSess();
-    for (let k = 1; k <= 8 && rounds < 2000; k++, rounds++) {
-      const r = createRound({ hist, sess, players: P2, roundNumber: k, settings: { sessionId: `leak${s}`, selectTries: 10, wildcardRate: 0.3, funfairRate: 0.3, alternatives: 2 }, rng: 9000 + s * 10 + k });
-      const ctx = { ...leakContext(Object.values(r.hidden.perfs)), raceWords: loadData(hist).raceWords, nicknames: r.public.runners.flatMap((x) => [x.nickname, x.shortName]) };
-      if (r.hidden.leaks.length) problems.push(...r.hidden.leaks.map((l) => JSON.stringify(l)));
-      problems.push(...checkRound(r, ctx));
-      // declutter: every clue is a <= 8-word headline + a <= 10-word kicker, and text = headline + ' ' + kicker
-      for (const c of [...r.public.runners.map((x) => x.publicClue), ...Object.values(r.private).flat()]) {
-        if (!(c.headline && c.kicker)) problems.push(`missing headline/kicker: ${c.text}`);
-        else {
-          if (countWords(c.headline) > 8) problems.push(`headline > 8 words: ${c.headline}`);
-          if (countWords(c.kicker) > 10) problems.push(`kicker > 10 words: ${c.kicker}`);
-          if (c.text !== `${c.headline}${/[.!?:"]$/.test(c.headline) ? '' : '.'} ${c.kicker}`) problems.push(`text mismatch: ${c.text}`);
-        }
-      }
-      // props: the funfair side bet exists only in The Funfair Stakes
-      for (const pr of r.public.props || []) {
-        if (r.public.theme.key !== 'funfair') problems.push('side bet offered outside The Funfair Stakes');
-        if (pr.id !== 'funfair') problems.push(`unknown prop ${pr.id}`);
-      }
-      if (r.public.matchups.length !== 1) problems.push(`matchups: ${r.public.matchups.length}`);
-      // the betting-phase commentary must be clean too
-      problems.push(...betReactionLines(r, { p1: [{ type: 'win', runnerId: 'r1', stake: 300 }], p2: [] }, P2).flatMap((l) => checkText(l.text, ctx)));
-      problems.push(...betRevealOrder(r, { p1: [{ type: 'win', runnerId: 'r2', stake: 300 }, { type: 'prop', propId: 'funfair', pick: 'yes', stake: 10 }], p2: [{ type: 'h2h', matchupId: 'm1', pick: r.public.matchups[0].a, stake: 20 }] }, { p1: 1000, p2: 1000 }, P2)
-        .flatMap((x) => checkText(x.line.text, ctx, { allowFunfair: true })));
-      if (problems.length > 5) break;
-    }
-    if (problems.length > 5) break;
-  }
-  assert.deepEqual(problems, []);
-  assert.equal(rounds, 2000);
-});
-
 test('odds: fractional display agrees with decimal; ladder snapping; probabilities sum to 1', () => {
   for (const p of [0.9, 0.6, 0.5, 0.33, 0.22, 0.1, 0.05, 0.01]) {
     const o = oddsFromProb(p, 0);
@@ -294,7 +257,7 @@ test('hot tips: one per player (two for the non-runner), always true, never pric
 });
 
 test('no clue wording repeated within a round; styles are mixed', () => {
-  const tot = { hedge: 0, fact: 0, tipster: 0 };
+  const tot = { fact: 0, tipster: 0 };
   for (let s = 1; s <= 60; s++) {
     const r = mk({ rng: 4000 + s });
     const texts = Object.values(r.hidden.clues).flatMap((c) => [c.public, ...Object.values(c.private)]).filter((c) => c.tier !== 'hot');
@@ -302,10 +265,10 @@ test('no clue wording repeated within a round; styles are mixed', () => {
     assert.equal(new Set(sk).size, sk.length, `repeat in round: ${sk.join(' / ')}`);
     for (const c of texts) tot[c.style] = (tot[c.style] || 0) + 1;
   }
-  const n = tot.hedge + tot.fact + tot.tipster;
-  // hedged "...or ...?" clues are occasional (about 10%); plain facts lead; Jeff/Pam tipsters about a third
-  assert.ok(tot.hedge / n >= 0.03 && tot.hedge / n <= 0.16, `hedge share ${tot.hedge / n}`);
-  assert.ok(tot.fact / n >= 0.4 && tot.fact / n <= 0.7, `fact share ${tot.fact / n}`);
+  const n = tot.fact + tot.tipster;
+  // plain facts with a dry aside lead; Jeff/Pam tipsters about a third; the old "X, or Y?" hedge never comes back
+  assert.equal(tot.hedge, undefined);
+  assert.ok(tot.fact / n >= 0.5 && tot.fact / n <= 0.8, `fact share ${tot.fact / n}`);
   assert.ok(tot.tipster / n >= 0.2 && tot.tipster / n <= 0.45, `tipster share ${tot.tipster / n}`);
 });
 

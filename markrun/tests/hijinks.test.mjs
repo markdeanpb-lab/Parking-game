@@ -46,7 +46,7 @@ test('planHijinks v2: real consequences, real training facts, spaced, the final 
   assert.deepEqual(hj, planHijinks({ racePlan: plan, runners, facts, backedBy, rng: 3 }), 'deterministic');
   assert.ok(hj.length >= 4 && hj.length <= RULES.max, `got ${hj.length}`);
   assert.equal(new Set(hj.map((h) => h.kind)).size, hj.length, 'one of each kind');
-  const tFinal = Math.min(...plan.runners.map((r) => timeAtDistance(r.progress, 4000)));
+  const tFinal = Math.min(...plan.runners.map((r) => timeAtDistance(r.progress, 4480))); // top of the last Hill
   for (const h of hj) {
     const K = HIJINK_KINDS[h.kind]; assert.ok(K, h.kind);
     assert.ok(h.raceS.telegraph < h.raceS.at && h.raceS.at < h.raceS.beat && h.raceS.beat < h.raceS.until);
@@ -58,8 +58,8 @@ test('planHijinks v2: real consequences, real training facts, spaced, the final 
       const other = h.consequence.other;
       if (h.consequence.type === 'lose') { assert.ok(pre.indexOf(h.who) < pre.indexOf(other) && post.indexOf(h.who) > post.indexOf(other), `${h.id} lose`); }
       else { assert.ok(pre.indexOf(h.who) > pre.indexOf(other) && post.indexOf(h.who) < post.indexOf(other), `${h.id} gain`); }
-      // the final km: only THE moment (the deciding lead change, a backed runner in it)
-      if (h.raceS.beat > tFinal) { assert.ok(h.finale && h.kind === 'lasso_reel', 'only the finale gag in the final km'); assert.ok(backedBy[h.who] || backedBy[other]); assert.equal(post[0], h.who); }
+      // from the top of the last Hill: only THE moment (the deciding lead change, a backed runner in it)
+      if (h.raceS.beat > tFinal) { assert.ok(h.finale && h.kind === 'lasso_reel', 'only the finale gag on the run-in'); assert.ok(backedBy[h.who] || backedBy[other]); assert.equal(post[0], h.who); }
       assert.equal(h.consequence.from, pre.indexOf(h.who) + 1); assert.equal(h.consequence.to, post.indexOf(h.who) + 1);
     }
     if (backedBy[h.who] && h.consequence) assert.ok(h.after?.text.includes(backedBy[h.who][0]), 'a money line for the backer');

@@ -1,5 +1,5 @@
 // Settlement: payouts, reveal cards, clue post-mortem, archetype, awards, results commentary, drinks.
-import { fmtTime } from './text.mjs';
+import { fmtTime, aOrAn, cap } from './text.mjs';
 import { ARCHETYPES } from './select.mjs';
 import { resultsLines } from './commentary.mjs';
 import { pickLine } from './memory.mjs';
@@ -46,7 +46,7 @@ export function revealContext(perf) {
   const f = perf.facts || {};
   const [, m] = perf.date.split('-').map(Number);
   const out = [];
-  out.push(`A ${SEASON_TEMP(f.weather?.temp_c)}${MONTHS[m - 1]} morning`);
+  out.push(cap(aOrAn(`${SEASON_TEMP(f.weather?.temp_c)}${MONTHS[m - 1]} morning`)));
   if (f.finsbury_number) out.push(`his ${ordinal(f.finsbury_number)} Finsbury parkrun`);
   if (perf.rank && perf.of) out.push(perf.rank === 1 ? `his fastest of all ${perf.of} here` : `his ${ordinal(perf.rank)}-fastest of ${perf.of} here`);
   const rr = f.race_recent, ru = f.race_upcoming;

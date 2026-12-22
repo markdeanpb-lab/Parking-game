@@ -20,10 +20,10 @@ export const TIP_TYPES = {
   ahead_4k: { polarity: 1, pair: true, head: 'Insider: led {o} through 4 km', kicks: ['With a kilometre to go.', 'Handy for the head-to-head.'] },
   led_1k_over: { polarity: 1, pair: true, head: 'Insider: led {o} through 1 km', kicks: ['Away quicker, at least.', 'Early doors, mind.'] },
   outclimbed_hill2: { polarity: 1, pair: true, head: 'Insider: outclimbed {o} on lap two', kicks: ['Second time up the Hill.', 'The Hill does not lie.'] },
-  dead_last_1k: { polarity: -1, head: 'Insider: dead last at 1 km', kicks: ['Dawdling, or plotting?', 'Slow starter, or just slow?'] },
-  hill2_slowest: { polarity: -1, head: 'Insider: slowest up the Hill, lap two', kicks: ['The Hill marshal winced.', 'Second climb: a struggle.'] },
+  dead_last_1k: { polarity: -1, head: 'Insider: dead last at 1 km', kicks: ['Admiring the trees, apparently.', 'The tail walker said hello.'] },
+  hill2_slowest: { polarity: -1, head: 'Insider: slowest up the Hill, lap two', kicks: ['The Hill marshal winced.', 'There was a lot of blowing.'] },
   big_fade: { polarity: -1, head: 'Insider: biggest slowdown on lap two', kicks: ['Lap two was not kind.'] },
-  last_km_slowest: { polarity: -1, head: 'Insider: weakest final kilometre here', kicks: ['Running on fumes, apparently.', 'The funnel felt a long way off.'] },
+  last_km_slowest: { polarity: -1, head: 'Insider: weakest final kilometre here', kicks: ['Nothing left but good intentions.', 'The funnel felt a long way off.'] },
 };
 
 // All true tips for a field: [{ runnerId, type, polarity }]

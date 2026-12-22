@@ -26,7 +26,7 @@ const players = [{ id: 'p1', name: 'Alice' }, { id: 'p2', name: 'Bob' }];
 const S = {
   rounds: 0, favWins: 0, favTop2: 0, longshotWins: 0, longshot10: 0, winnerDec: [], favDec: [], maxDec: [], favInBand: 0, outsider10: 0, both: 0,
   logLoss: 0, logLossU: 0, archetypes: {}, themes: {}, round1Bands: {}, bandRepeats: 0, wildcards: 0, diverted: 0, perfRepeats: 0, lineRepeats: 0, linesTotal: 0,
-  raceLines: 0, gaps: [], leaks: 0, h2h: 0, h2hFavWins: 0, h2hUnder: [], styles: { hedge: 0, fact: 0, tipster: 0 }, hotTypes: {}, pbMax: 0, ms: [],
+  raceLines: 0, gaps: [], leaks: 0, h2h: 0, h2hFavWins: 0, h2hUnder: [], styles: { fact: 0, tipster: 0 }, hotTypes: {}, pbMax: 0, ms: [],
   propYesNon: 0, propNon: 0, propYesFun: 0, propFun: 0, ipLeaderWins: 0, ip: 0, ipLogLoss: 0, multOk: true, verdicts: {}, highlights: 0,
 };
 // strategy ledgers: staked / returned (100 per round each)

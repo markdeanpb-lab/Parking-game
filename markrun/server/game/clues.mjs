@@ -4,7 +4,8 @@
 // Each clue declares which odds-model features it reveals (`features`), so the house can only price what players see.
 import { fill, km, words, raceType, isRaceName, isIntervalName, aOrAn, aKm, cap } from './text.mjs';
 import { contribution, superlative, supKey } from './model.mjs';
-import { headlineFor, kickerFrom, wc, MAX_KICK, joinClue } from './headlines.mjs';
+import { headlineFor, wc, MAX_KICK, joinClue } from './headlines.mjs';
+import { kicksFor } from './kickers.mjs';
 
 const med = (a) => { const s = [...a].sort((x, y) => x - y); return s.length ? s[Math.floor(s.length / 2)] : null; };
 const sum = (a) => (a || []).reduce((s, x) => s + x, 0);
@@ -368,12 +369,12 @@ const DECISIVE = {
     said: { top: 'had done the most training here', bottom: 'had done the least training here' }, keys: ['km_28d'] },
   field_runs: {
     head: { top: (f) => `Most runs here: ${sum(f.runs_per_week_4w)} in four weeks`, bottom: (f) => `Fewest runs here: ${sum(f.runs_per_week_4w)} in four weeks` },
-    kick: { top: ['Out the door more than anyone.', 'A creature of habit. A quick one?', 'Nobody here has turned up more.'],
+    kick: { top: ['Out the door more than anyone.', 'His front door never got a rest.', 'Nobody here has turned up more.'],
       bottom: ['Everyone else got out more.', 'The hallway trainers gathered dust.', 'A part-timer among keen beans.'] },
     said: { top: 'had run the most often here', bottom: 'had run the least often here' }, keys: ['runs_per_week_4w'] },
   field_form: {
     head: { top: () => 'Clearly the best recent form here', bottom: () => 'Clearly the worst recent form here' },
-    kick: { top: ['The one they all have to catch.', 'Arrives in the form of his life. Lately.', 'Everyone else has been slower lately.'],
+    kick: { top: ['The one they all have to catch.', 'The rest have some catching up to do.', 'Everyone else has been slower lately.'],
       bottom: ['Everyone else has been quicker lately.', 'The form book is not his friend.', 'Lately he has been the slowcoach.'] },
     said: { top: 'came in with the best form here', bottom: 'came in with the worst form here' }, keys: ['recent_finsbury_form'] },
   field_long: {
@@ -386,7 +387,7 @@ for (const [kind, D] of Object.entries(DECISIVE)) {
     const side = superlative(kind, p.facts, field.map((q) => q.facts));
     if (!side || !D.head[side]) return [];
     const head = D.head[side](p.facts);
-    return [{ cat: kind, family: 'fitness', features: [supKey(kind, side)], head, decisive: true, side, text: `${head}. ${rng.pick(D.kick[side])}`,
+    return [{ cat: kind, family: 'fitness', features: [supKey(kind, side)], head, decisive: true, side, text: `${head}. ${D.kick[side][0]}`, kicks: D.kick[side],
       said: D.said[side], interest: 1, factKeys: D.keys }];
   };
 }
@@ -401,89 +402,60 @@ export const CATEGORY_LABEL = {
 
 export const skeleton = (t) => t.replace(/-?\d+(\.\d+)?/g, '#').replace(/\b(zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)\b/gi, '#');
 
-// One candidate per category, carrying several wordings of the SAME fact (re-rolled templates) for the style pass.
+// One candidate per category: a true headline built from the facts, plus every hand-written joke that fits it.
 export function candidatesFor(p, field, rng, mem) {
   const ctx = { p, f: p.facts, field, rng };
   const byCat = {};
   for (const [cat, gen] of Object.entries(G)) {
-    let primary = null;
-    const variants = new Map();
-    for (let k = 0; k < 7; k++) {
-      let list = [];
-      try { list = gen(ctx) || []; } catch { list = []; }
-      if (!list.length) break;
-      const c = rng.pick(list);
-      if (!primary) primary = c;
-      if (c.said !== primary.said || c.features.join() !== primary.features.join()) continue;
-      variants.set(c.text, { text: c.text, skel: skeleton(c.text), style: /\?\s*$/.test(c.text) ? 'hedge' : 'fact' });
-    }
-    if (primary) {
-      // declutter: headline rebuilt from the facts; each wording contributes only its joke (the kicker)
-      let head;
-      try { head = headlineFor(primary, p.facts); } catch { head = null; }
-      if (!head) continue;
-      const vs = [];
-      const seenK = new Set();
-      for (const v of variants.values()) {
-        const kicker = kickerFrom(v.text, cat, rng);
-        if (seenK.has(kicker)) continue;
-        seenK.add(kicker);
-        const text = joinClue(head, kicker);
-        vs.push({ text, kicker, skel: skeleton(text), style: /\?\s*$/.test(kicker) ? 'hedge' : 'fact' });
-      }
-      Object.assign(primary, { headline: head, kicker: vs[0].kicker, text: vs[0].text, skel: vs[0].skel, variants: vs, factSentence: head });
-      byCat[cat] = primary;
-    }
+    let primary = null, head = null;
+    try { const list = gen(ctx) || []; if (list.length) { primary = rng.pick(list); head = headlineFor(primary, p.facts); } } catch { primary = null; }
+    if (!primary || !head) continue;
+    const vs = rng.shuffle(kicksFor(primary, p.facts, head)).map((kicker) => { const text = joinClue(head, kicker); return { text, kicker, skel: skeleton(text), style: 'fact' }; });
+    Object.assign(primary, { headline: head, kicker: vs[0].kicker, text: vs[0].text, skel: vs[0].skel, variants: vs, factSentence: head });
+    byCat[cat] = primary;
   }
   return byCat;
 }
 export const splitFact = (t) => { const m = t.match(/^(.+?[.!?])\s+(.+)$/); return m ? { fact: m[1], tail: m[2] } : { fact: t, tail: '' }; };
 
-// ---------- clue styles: hedged "…or …?", plain fact + punchline, or a confident tipster opinion from Jeff or Pam ----------
+// ---------- clue styles: a plain fact with a dry aside, or a confident tipster opinion from Jeff or Pam ----------
 const GROUP = { week_km: 'training', week_rel: 'training', month_km: 'training', consistency: 'training', long_run: 'training', hard_session: 'training',
   form: 'form', warmup: 'prep', day_before: 'prep', rest: 'prep', temp: 'weather', wind: 'weather', damp: 'weather',
-  race_soon: 'diary', race_recent: 'diary', block: 'diary', cross: 'cross', field_km: 'training', field_runs: 'training', field_form: 'form', field_long: 'training' };
+  race_soon: 'soon', race_recent: 'recent', block: 'soon', cross: 'cross', field_km: 'training', field_runs: 'training', field_form: 'form', field_long: 'training' };
+// Every quote has to make sense under ANY fact of its group (the lean is Jeff's or Pam's opinion, not a fact).
 const OPINIONS = {
   training: {
-    pos: ['He\'ll fly round. Back him.', 'Engine like a diesel lorry. Lump on.', 'That\'s a man in form. Easy money.', 'Trust the process. He\'s the one.', 'Fit as a flea. Back him.', 'The work is done. Now he collects.'],
-    neg: ['He\'ll be walking the Hill.', 'Legs like lead. Lay him.', 'Not enough in the tank. Swerve.', 'Tired as a Monday. No chance.', 'Can\'t see it. Pass.', 'Wrong side of the training plan. Avoid.'] },
+    pos: ['He\'ll fly round. Back him.', 'Engine like a diesel lorry.', 'I\'d put Pam\'s money on him.', 'That\'ll do nicely. He\'s the one.', 'Fit as a flea. Get on.', 'I\'ve seen that look before. Winner.'],
+    neg: ['He\'ll be walking the Hill.', 'Legs like wet cardboard.', 'I wouldn\'t back him to the café.', 'Not with my money.', 'He\'ll be blowing by the lake.', 'Lovely lad. No chance.'] },
   form: {
-    pos: ['Class is permanent. Back him.', 'Bounce-back time. Back him.', 'He\'s the one they all have to beat.', 'Ignore the form. I like him.'],
-    neg: ['Peaked too soon. Sell.', 'Due a bad one. Mark my words.', 'Can\'t keep it up. Lay him.', 'Form is a liar. Swerve.'] },
+    pos: ['Never write him off. Back him.', 'He\'s got one in him today.', 'Something\'s brewing. I can smell it.', 'I like him. Don\'t ask why.'],
+    neg: ['I\'m not falling for it.', 'It\'s a trap. Walk away.', 'He\'ll let you down. Gently.', 'Not today. Call it a hunch.'] },
   prep: {
-    pos: ['Perfect preparation. He\'s ready.', 'Fresh as a daisy. He\'ll go well.', 'Smart prep. Clever lad.', 'Rested and raring. Lump on.'],
-    neg: ['Shocking preparation. Rusty as a gate.', 'Wrong prep. The Hill will punish him.', 'Did the wrong thing beforehand. Dead legs.', 'Amateur hour. No thanks.'] },
+    pos: ['Man knows what he\'s doing.', 'That\'s how my uncle did it.', 'It\'s unorthodox. I love it.', 'He\'s up to something. Back him.'],
+    neg: ['That\'s not how you do it.', 'The Hill will find him out.', 'I\'ve seen better prepared picnics.', 'Amateur hour. No thanks.'] },
   weather: {
-    pos: ['Loves these conditions. Born for it.', 'Perfect weather for him. Mark my words.', 'He thrives on a morning like this.', 'Weather\'s no excuse. He\'ll go.'],
-    neg: ['Hates these conditions. Swerve.', 'Not a day for him. Trust me.', 'That weather will find him out.', 'Wrong weather, wrong runner.'] },
-  diary: {
-    pos: ['Race sharp. Peaking nicely. Back him.', 'Peaking at the right time.', 'Taper legs. Lethal.', 'Big-race fitness. Watch out.'],
-    neg: ['Saving himself for the big one. Ignore.', 'Legs still in the last race. Avoid.', 'Mind\'s elsewhere. On the big race.', 'He\'ll be jogging it. Trust me.'] },
+    pos: ['His sort of weather, that.', 'He was built for this.', 'Everyone else will moan. He won\'t.'],
+    neg: ['He\'ll hate every second.', 'He\'ll be thinking about the café.', 'Not his weather. Not his day.'] },
+  soon: {
+    pos: ['Big race coming? He\'ll be sharp.', 'He\'s peaking. Get on.', 'He\'ll want a confidence boost.'],
+    neg: ['He\'s saving himself. Look elsewhere.', 'His mind\'s on the big one.', 'He\'ll be tiptoeing round.'] },
+  recent: {
+    pos: ['Race sharp. Dangerous.', 'He\'s still buzzing. Back him.', 'Raced lately, still hungry.'],
+    neg: ['Legs still in the last race.', 'He left it all out there.', 'He needs a sit-down, not a run.'] },
   cross: {
-    pos: ['Cross-training! Strong as an ox.', 'All-round athlete. Dangerous.', 'Fitness is fitness. Back him.'],
-    neg: ['Should\'ve been running instead.', 'Jack of all trades. Master of none.', 'Wrong sport, mate.'] },
+    pos: ['Strong as an ox, that one.', 'Fitness is fitness. Back him.', 'All-rounder. Dangerous.'],
+    neg: ['Should\'ve been running, shouldn\'t he?', 'Wrong sport, mate.', 'Jack of all trades, that one.'] },
 };
 const VOICE = { // openers are short so opener + quote fits the 10-word kicker
-  jeff: { pos: ['Jeff fancies him:', 'Jeff\'s banker:', 'Jeff loves him:', 'Jeff swears by him:'], neg: ['Jeff\'s not having it:', 'Jeff says swerve:', 'Jeff\'s gone off him:', 'Jeff waves him away:'] },
+  jeff: { pos: ['Jeff fancies him:', 'Jeff\'s big tip:', 'Jeff loves him:', 'Jeff swears by him:'], neg: ['Jeff\'s not having it:', 'Jeff says swerve:', 'Jeff\'s gone off him:', 'Jeff waves him away:'] },
   pam: { pos: ['Pam\'s quiet tip:', 'Pam, unusually, is keen:', 'Pam\'s sneaky fancy:', 'Pam, reluctantly:'], neg: ['Pam won\'t touch him:', 'Pam\'s verdict:', 'Pam is unconvinced:', 'Pam, with a sigh:'] },
 };
 
-// Give every assigned clue a style. Target mix: plain fact + punchline (most), Jeff/Pam tipster opinions (about a third)
-// and the hedged "...or ...?" style only occasionally (about 10%): hedging every clue made betting feel like a coin toss.
-// Decisive clues are always plain facts. Never repeats a wording in the round; session cooldown on recent wordings.
-export const STYLE_SHARE = { fact: 0.56, tipster: 0.34, hedge: 0.10 };
-// plain (non-question) punchlines for facts whose own templates are all "...or ...?" hedges
-const FACT_KICK = {
-  training: ['Make of that what you will.', 'The legs remember everything.', 'Numbers don\'t lie. Mostly.', 'The training log has spoken.', 'Read that one twice.', 'Noted, with interest.'],
-  form: ['Form is temporary. Allegedly.', 'The results speak for themselves.', 'Recent history, for what it\'s worth.'],
-  prep: ['Preparation, of a sort.', 'Every routine tells a story.', 'Habits die hard.', 'Professional. In his own way.'],
-  weather: ['Excuses, pre-loaded.', 'The forecast was right, for once.', 'Dress accordingly.'],
-  diary: ['Priorities, clearly.', 'The calendar always matters.', 'Big picture thinking. Possibly.'],
-  cross: ['A man of many sports.', 'Fitness is fitness. Probably.'],
-  other: ['Make of that what you will.', 'File under "interesting".'],
-};
+// Give every assigned clue a style. About two in three are a plain fact with a dry aside; the rest are Jeff or Pam having an
+// opinion (which may be wrong). Decisive clues are always plain facts. Never repeats a wording in the round; session cooldown.
+export const STYLE_SHARE = { fact: 0.66, tipster: 0.34 };
 export function styleClues(assigned, rng, mem, roundNumber, pickOpinion, share = STYLE_SHARE) {
-  const counts = { hedge: 0, fact: 0, tipster: 0 };
+  const counts = { fact: 0, tipster: 0 };
   const slotCounts = {};
   const usedIntros = new Set(); // tipster openers never repeat within a round (so never twice on one runner)
   const tipVoices = {}; // runnerId -> voices already used on that runner
@@ -494,22 +466,13 @@ export function styleClues(assigned, rng, mem, roundNumber, pickOpinion, share =
   for (const x of all) {
     const c = x.clue;
     const opts = [];
-    for (const v of c.variants || [{ text: c.text, skel: c.skel, style: /\?\s*$/.test(c.text) ? 'hedge' : 'fact' }]) {
-      if (usedRound.has(v.skel) || (v.kicker && usedRound.has(`k:${v.kicker}`))) continue;
-      opts.push({ ...v, cool: cooling(v.skel) });
-    }
-    if (!opts.some((o) => o.style === 'fact') && c.headline) { // give every clue a plain-fact option, so hedging stays occasional
-      const bank = FACT_KICK[GROUP[c.cat]] || FACT_KICK.other;
-      const kicker = bank.find((k) => !usedRound.has(`k:${k}`));
-      if (kicker) { const text = joinClue(c.headline, kicker); opts.push({ text, kicker, skel: skeleton(text), style: 'fact', cool: cooling(skeleton(text)) }); }
-    }
+    for (const v of c.variants) if (!usedRound.has(v.skel) && !usedRound.has(`k:${v.kicker}`)) opts.push({ ...v, cool: cooling(v.skel) });
     const tipSkel = `${skeleton(c.factSentence || splitFact(c.text).fact)}|tip`;
     if (GROUP[c.cat] && !c.decisive && !usedRound.has(tipSkel)) opts.push({ style: 'tipster', skel: tipSkel, cool: false });
-    if (c.decisive) { const f = opts.filter((o) => o.style === 'fact'); if (f.length) opts.splice(0, opts.length, ...f); }
     if (!opts.length) { usedRound.add(c.skel); continue; }
-    const sc = (slotCounts[x.slot] ||= { hedge: 0, fact: 0, tipster: 0 });
+    const sc = (slotCounts[x.slot] ||= { fact: 0, tipster: 0 });
     // deficit scheduling: the style furthest below its target share goes next (plus a little noise and variety)
-    const done = counts.hedge + counts.fact + counts.tipster + 1;
+    const done = counts.fact + counts.tipster + 1;
     const score = (o) => 3 * (counts[o.style] + 0.5) / done / share[o.style] + 0.35 * sc[o.style] + (o.cool ? 0.8 : 0) + rng.next() * 0.5;
     const o = opts.reduce((a, b) => (score(b) < score(a) ? b : a));
     counts[o.style]++; sc[o.style]++;
