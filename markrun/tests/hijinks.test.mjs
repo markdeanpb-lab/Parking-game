@@ -93,3 +93,14 @@ test('planHijinks: nothing without a plan', () => {
   assert.deepEqual(planHijinks({}), []);
   assert.deepEqual(planHijinks({ racePlan: { runners: [] } }), []);
 });
+
+test('gags are spread out: never back to back, nobody picked on more than twice', () => {
+  for (let rng = 1; rng <= 40; rng++) {
+    const hj = planHijinks({ racePlan: plan, runners, facts, backedBy, rng }).slice().sort((a, b) => a.raceS.telegraph - b.raceS.telegraph);
+    const n = {}; for (const h of hj) n[h.who] = (n[h.who] || 0) + 1;
+    assert.ok(Math.max(...Object.values(n)) <= 2, `rng ${rng}: one runner gets ${JSON.stringify(n)}`);
+    const np = applyHijinks(plan, hj, { backedIds: ids.slice(0, 2) });
+    const L = np.hijinks.slice().sort((a, b) => a.telegraphAtBroadcastS - b.telegraphAtBroadcastS);
+    for (let i = 1; i < L.length; i++) { const gap = L[i].telegraphAtBroadcastS - L[i - 1].untilBroadcastS; assert.ok(gap >= 6, `rng ${rng}: ${gap.toFixed(1)} s of racing between ${L[i - 1].kind} and ${L[i].kind}`); }
+  }
+});

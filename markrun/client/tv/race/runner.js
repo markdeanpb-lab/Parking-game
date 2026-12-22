@@ -160,7 +160,7 @@ export function createRunner(info, opts = {}) {
   const skin = look.skin;
   const hairCol = look.hairCol;
   const disposables = [];
-  const mShirt = toon(primary), mShorts = toon(look.shorts), mSkin = toon(skin), mHair = toon(hairCol);
+  const mShirt = toon(primary), mShorts = toon(look.shorts), mSkin = toon(skin, { emissive: skin, emissiveIntensity: 0.16 }), mHair = toon(hairCol);
   const shoeCol = new THREE.Color(secondary).getHSL({}).l > 0.85 ? '#ffffff' : secondary;
   const mShoe = toon(shoeCol), mSole = toon('#ffffff'), mDark = toon('#22202c');
   const ink = (geo, mat, ol = OL) => mesh(geo, mat, { ol, olRef: 9 });
@@ -194,7 +194,7 @@ export function createRunner(info, opts = {}) {
   const setExpr = (e) => { if (e === curExpr) return; curExpr = e; drawFace(faceCanvas.getContext('2d'), 1024, 512, skin, look.face || 'grin', e); faceTex.needsUpdate = true; };
   setExpr('normal');
   const hr = B.head;
-  const headM = ink(G(`head${hr}`, () => new THREE.SphereGeometry(hr, 32, 20).scale(1, 0.98, 0.96)), toon(0xffffff, { map: faceTex }));
+  const headM = ink(G(`head${hr}`, () => new THREE.SphereGeometry(hr, 32, 20).scale(1, 0.98, 0.96)), toon(0xffffff, { map: faceTex, emissive: 0xffffff, emissiveMap: faceTex, emissiveIntensity: 0.16 }));
   headM.position.y = hr * 0.92; head.add(headM);
   // ears
   for (const s of [-1, 1]) { const e = ink(G(`ear${hr}`, () => new THREE.SphereGeometry(hr * 0.2, 10, 8).scale(0.6, 1, 0.8)), mSkin, 2.5); e.position.set(s * hr * 0.97, hr * 0.9, 0); head.add(e); }

@@ -149,3 +149,13 @@
 - **Gags:** all 18 restaged as set-up, threat, hit and consequence, each with its own props, cameras and word bubbles, plus about 40 synthesised sound effects levelled against each other.
 - **Checked by:** still frames of all 18 gags and of the regular coverage in headless Chromium. Not judged by a person: comic timing, how the sounds land, and frame rate on a real computer.
 - No independent review was run on this iteration.
+
+## Iteration 8: independent review and the fixes (December 2026)
+- **Review:** one fresh reviewer with footage, code and the user's own feedback, and none of the builder's opinions. Verdict 6/10, "with an 8.5 already inside it". Main complaints: about half of the "uh oh" shots were silently dropped, the two runners hid each other, gags came too close together, damage vanished at once, and the finish had no payoff.
+- **Gags:** every gag reshot to one pattern (threat, face, contact, aftermath), a lane each, freeze on impact, lasting damage, at most five a race and two per runner.
+- **Hill:** its own cameras, side-on and low, no drones; runners lean and labour.
+- **Finish:** run-in from the side, tape, winner's face, low replay, and cameras on the finishers while the last runner comes home. A photo finish shows both faces and the running order stays "?" until the verdict.
+- **Phone:** the halfway market no longer opens over an UH OH question.
+- **Checked by:** `tools/threat_check.mjs`, `tools/framing_check.mjs`, unit and end-to-end tests, and stills of all 18 gags, the finish, a dead heat and the podium.
+- **Not done from the review:** 12 to 15 seconds between gags (it is about 7 at the least; more would lengthen the race or cut gags), a "hijink of the race" replay, and damage on the results portraits.
+- **Not judged by a person:** comic timing, how the sounds land, frame rate on a real computer, and itch.io with two real phones.

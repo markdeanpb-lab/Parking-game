@@ -522,11 +522,11 @@ function renderRoarFlash() {
 function renderRace(fresh) {
   if (fresh) { lastLeader = null; lastGap = {}; liveKey = ''; flash = null; seenCall = null; }
   if (S.roar?.open) return renderRoar();
-  if (S.calls?.open && net.serverNow() < S.calls.open.closesAt + 200) return renderCall(S.calls.open);
+  if (S.calls?.open && !S.market?.open && net.serverNow() < S.calls.open.closesAt + 200) return renderCall(S.calls.open);
   const lastCall = S.calls?.log?.at(-1);
   if (lastCall && lastCall.id === seenCall && lastCall.answers?.[me.id]) {
     if (flash?.id !== lastCall.id) { flash = { id: lastCall.id, until: Date.now() + 2600 }; setTimeout(() => { if (S?.phase === 'RACE') renderRace(false); }, 2700); }
-    if (Date.now() < flash.until) return renderCallFlash(lastCall);
+    if (Date.now() < flash.until && !S.market?.open) return renderCallFlash(lastCall);
   } else if (seenCall && S.calls?.open) return undefined; // window shut, answer not seen yet: hold the question on screen
   if (S.roar && !S.roar.open && liveKey.startsWith('roar')) {
     if (liveKey === 'roar') setTimeout(() => { if (S?.phase === 'RACE') { liveKey = ''; renderRace(false); } }, 3200);

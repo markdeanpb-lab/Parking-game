@@ -140,6 +140,14 @@ One clock serves every runner, so positions, order and finishing times are untou
 
 Every headline gag has the same timing, in broadcast seconds from its telegraph: the threat arrives at 2.6, the place changes hands at 5.0, and it is over at 8.4. THE moment on the run-in runs 2.6, 6.8 and 11.0.
 
+**Rationing.** At most five gags a race and two per runner, at least 42 race seconds apart, which leaves roughly seven seconds or more of plain racing on screen between them (tests/hijinks.test.mjs).
+
+**How each gag is shot** (`client/tv/race/hijinks/boards.js`): the threat (a standing camera with the trouble in the foreground), his face as he sees it, the contact from three-quarter front, the aftermath held a beat too long. The two runners get a lane each, so neither hides the other. The name chip says only "UH OH, NAME…" at first and names the gag a second later.
+
+**What it leaves behind** (`client/tv/race/damage.js`): torn shorts, soot, a plaster, a footprint. He wears it for the rest of the race and on the podium. The goose turns up there too, in the stolen shorts.
+
+**Checks:** `tools/threat_check.mjs` (is the trouble in the picture for a second before contact, over 40 real rounds) and `tools/framing_check.mjs` (is his face in the picture, for all 18 gags).
+
 ## 5. Telegraph and labels
 
 - **The threat is placed where the camera can see it.** A hazard waits at its real spot once he's within 6 to 7 m of it. Until then it is held 6 to 7 m ahead of him, because at the fast clock he closes 50 m a second.
