@@ -62,7 +62,6 @@ import { buildFunfair } from './funfair.js';
 import { outlineUniforms, disposeMaterialCache, toon, mesh, canvasTexture } from './toon.js';
 import { buildPodium } from './podium.js';
 import { buildDressing } from './dressing.js';
-import { createCutscenePlayer } from './cutscenes/index.js'; // racePlan.cutscenes playback (cutscene engineer)
 
 const PRE_ROLL = 8.5; // broadcast seconds of helicopter + start line before the gun (b runs from -PRE_ROLL)
 
@@ -122,10 +121,6 @@ export function createRaceView(container, opts = {}) {
   // ---------- HUD ----------
   const hud = createHud(container, { runners: runnersPub, backedBy, players, course, park, C });
   let podium = null;
-  // cutscenes (cutscenes/index.js): holds / eases the broadcast clock, drives camera + props while one plays
-  const cuts = createCutscenePlayer({ scene, camera, renderer, canvas, container, hudRoot: hud.root, C, world, runners, pubById, ids,
-    getPlan: () => plan, getSim: () => sim, getFunfair: () => funfair, updateSun: (v, sz) => updateSun(v, sz),
-    emit: (e) => { try { raceCb?.onEvent?.(e); } catch (err) { console.error(err); } } });
   // live hijinks (hijinks/index.js): plan.hijinks played ON the running race (props + animation only; nothing pauses)
   const hij = createHijinks({ scene, camera, C, world, runners, pubById, container, getPlan: () => plan, getSim: () => sim, getPlayers: () => players, getShot: () => director?.shot,
     emit: (e) => { try { raceCb?.onEvent?.(e); } catch (err) { console.error(err); } } });
@@ -240,12 +235,8 @@ export function createRaceView(container, opts = {}) {
   // ---------- name tags / HUD state ----------
   const proj = new THREE.Vector3();
   let _rects = null, _rectsAt = -1;
-  const hudRects = () => { if (_rectsAt !== wall || !_rects) { const cr = canvas.getBoundingClientRect(); _rects = [...hud.root.querySelectorAll('.mr-tower, .mr-map, .mr-top, .mr-close.on')].filter((e) => !hud.root.classList.contains('mr-dim') && !(hud.root.classList.contains('mr-dimtop') && !e.classList.contains('mr-map')) && !(e.classList.contains('mr-map') && hud.root.classList.contains('mr-nomap'))).map((e) => {
+  const hudRects = () => { if (_rectsAt !== wall || !_rects) { const cr = canvas.getBoundingClientRect(); _rects = [...hud.root.querySelectorAll('.mr-tower, .mr-map, .mr-top')].filter((e) => !hud.root.classList.contains('mr-dim') && !(hud.root.classList.contains('mr-dimtop') && !e.classList.contains('mr-map')) && !(e.classList.contains('mr-map') && hud.root.classList.contains('mr-nomap'))).map((e) => {
         const r = e.getBoundingClientRect(); let right = r.right, bottom = r.bottom;
-        if (e.classList.contains('mr-tower')) {
-          // the tower element has no height (rows are absolute): use the visible rows
-          for (const row of e.querySelectorAll('.mr-row:not(.off)')) { const br = row.getBoundingClientRect(); bottom = Math.max(bottom, br.bottom); right = Math.max(right, br.right); }
-        }
         return { left: r.left - cr.left, right: right - cr.left, top: r.top - cr.top, bottom: bottom - cr.top };
       }); _rectsAt = wall; } return _rects; };
   const tagState = {}; let lastTagShot = null;
@@ -330,27 +321,18 @@ export function createRaceView(container, opts = {}) {
       if (t.hard && t.hj && !t.want) t.visible = false; // a hijink runner off the screen: nothing to point at
     }
     if (!st) {
-      if (mode !== 'race') return { tags, closing: null };
+      if (mode !== 'race') return { tags };
       // before the gun: no positions yet, so no tower rows
-      return { tags, raceS: 0, leaderM: 0, map: false, closing: null, order: ids.map((id) => ({ id, hidden: true, gapText: '' })) };
+      return { tags, raceS: 0, leaderM: 0, map: false, order: ids.map((id) => ({ id, hidden: true, gapText: '' })) };
     }
-    // compact tower: top 3 + backed runners outside the top 3; gaps only in the final km / after finishing, or when a
-    // backed runner is within ~5 s of the place ahead (then shown as the gap to that runner)
-    const finalKm = st.leader.m >= 4000;
     const order = st.order.map((id, i) => {
       const r = st.byId[id];
-      const show = i < 3 || backedIds.includes(id) || hjIds.has(id); // a runner a gag is happening to is on the tower
-      let gapText = finalKm || r.finished ? (r.gapText === 'LEADER' ? '' : r.gapText) : '';
+      let gapText = r.gapText === 'LEADER' ? '' : r.gapText; // seconds behind the leader
       if (r.finished && sim.photoFinish && id === sim.finishOrder[1] && /^\+0(\.0)?s$/.test(gapText || '')) gapText = 'PHOTO';
-      if (!gapText && backedIds.includes(id) && i > 0 && !r.finished) {
-        const ahead = st.byId[st.order[i - 1]];
-        const g = st.raceS - timeAtDistance(sim.byId[st.order[i - 1]].progress, r.m);
-        if (!ahead.finished && g >= 0 && g <= 5) gapText = `↑${g.toFixed(1)}s`;
-      }
-      return { id, gapText, finished: r.finished, hidden: !show };
+      return { id, gapText, finished: r.finished, hidden: false };
     });
     return {
-      raceS: st.raceS, leaderM: st.leader.m, tags, order, map: mapOn(), closing: closingBar(st),
+      raceS: st.raceS, leaderM: st.leader.m, tags, order, map: mapOn(),
       dots: st.order.map((id, i) => ({ x: st.byId[id].x, z: st.byId[id].z, colour: pubById[id].colour.primary, lead: i === 0, focus: director?.shot?.ids?.includes(id), ring: backedBy[id]?.length ? backerInfo(backedBy[id][0], players).colour : null })),
     };
   }
@@ -358,39 +340,6 @@ export function createRaceView(container, opts = {}) {
   // picture-in-picture course map: through the race, not in the finish set-piece / replays / freeze-frames
   function mapOn() { const t = director?.shot?.type; return mode === 'race' && b > 0.5 && !replay && freeze <= 0 && marketT == null && !['finishcam', 'linecam', 'placecam', 'celebrate'].includes(t) && !(sim && b > sim.firstFinishB); }
 
-  // ---------- closing-gap bar: the one backed duel that matters most right now ----------
-  let closeState = null;
-  function closingBar(st) {
-    // breakaway shot: the gap graphic (leader clear of the chaser)
-    if (director?.shot?.type === 'breakaway' && !replay && freeze <= 0 && st.order.length > 1) {
-      const l = st.order[0], c2 = st.order[1];
-      if (!st.byId[l].finished) { const g = st.raceS - timeAtDistance(sim.byId[l].progress, st.byId[c2].m); return { id: l, name: shortOf(pubById[l]), colour: pubById[l].colour.primary, text: `clear by ${g.toFixed(1)} s`, hot: false }; }
-    }
-    if (!backedIds.length || replay || freeze > 0 || marketT != null) { closeState = null; return null; }
-    const gapS = (aheadId, behindId) => st.raceS - timeAtDistance(sim.byId[aheadId].progress, st.byId[behindId].m);
-    const cands = [];
-    st.order.forEach((id, i) => {
-      if (i === 0 || st.byId[id].finished || st.byId[st.order[i - 1]].finished) return;
-      const ahead = st.order[i - 1];
-      const bIn = backedIds.includes(id), aIn = backedIds.includes(ahead);
-      if (!bIn && !aIn) return;
-      const g = gapS(ahead, id);
-      if (g >= 0 && g <= 5) cands.push({ key: `${ahead}>${id}`, ahead, behind: id, g, who: bIn ? id : ahead, role: bIn ? 'chase' : 'hunted' });
-    });
-    // keep the current duel unless it's gone (> 5.5 s) or another is clearly tighter
-    let cur = closeState && cands.find((c) => c.key === closeState.key);
-    if (!cur && closeState) { const [a, bh] = closeState.key.split('>'); const g = !st.byId[bh].finished && st.order.indexOf(bh) === st.order.indexOf(a) + 1 ? gapS(a, bh) : 99; if (g <= 5.5) cur = { ...closeState, g }; }
-    const tight = cands.sort((x, y) => x.g - y.g)[0];
-    if (!cur || (tight && tight.key !== cur.key && tight.g < cur.g * 0.6)) cur = tight ? { ...tight, g0: tight.g } : null;
-    if (!cur) { closeState = null; return null; }
-    if (!closeState || closeState.key !== cur.key) closeState = { ...cur, g0: cur.g0 ?? cur.g };
-    const g0 = closeState.g0, g = cur.g, name = shortOf(pubById[cur.who]);
-    const colour = pubById[cur.who].colour.primary;
-    if (g < 0.5) return { id: cur.who, text: 'ALONGSIDE!', name, colour, hot: true };
-    const closingIn = g < g0 - 0.15;
-    const verb = cur.role === 'chase' ? (closingIn ? 'closing' : 'chasing') : (closingIn ? 'under pressure' : 'holding on');
-    return { id: cur.who, name, colour, text: closingIn ? `${verb}: ${g0.toFixed(1)} s → ${g.toFixed(1)} s` : `${verb}: ${g.toFixed(1)} s`, hot: g < 1.5 };
-  }
 
   // ---------- spatial backer rings (ground halo in each backing player's colour) ----------
   const ringGeo = new THREE.RingGeometry(0.78, 1.0, 48); ringGeo.rotateX(-Math.PI / 2);
@@ -506,7 +455,7 @@ export function createRaceView(container, opts = {}) {
     raceCb = { onEvent, onDone };
     placeAtStart('idle');
     director.reset();
-    cuts.reset(); hij.reset();
+    hij.reset();
   }
   const countdowns = [[-3, '3'], [-2, '2'], [-1, '1'], [0, 'GO!']];
   // short stingers (UI_SPEC: <= 1.5 s, upper third, one at a time)
@@ -544,10 +493,9 @@ export function createRaceView(container, opts = {}) {
       return;
     }
     if (replay) { stepReplay(dt); return; }
-    if (cuts.hold(dt, b)) return; // freeze / replay / post cutscene: the broadcast clock holds, resumes at the same b
     const prev = b;
-    curSlow = slowFactor(b) * cuts.rate(b); // slow-mo cutscenes ease the shared clock (every runner equally)
-    b = cuts.clamp(prev, b + dt * curSlow);
+    curSlow = slowFactor(b);
+    b = b + dt * curSlow;
     if (b < -4.2 && !titleShown) { titleShown = true; showTitle(true); hud.setDimTop(true); }
     if (b >= -3.6 && titleShown === true) { titleShown = 'done'; showTitle(false); hud.setDimTop(false); }
     // countdown
@@ -616,6 +564,10 @@ export function createRaceView(container, opts = {}) {
     updateRings();
   }
 
+  // pranks: { [runnerId]: [{ kind }] } -> what the runner wears from now on
+  function setCostumes(map) { for (const id of ids) runners[id].setCostume((map?.[id] || []).map((x) => x.kind)); }
+  if (opts.costumes) setCostumes(opts.costumes);
+
   // ---------- seeking (TV reload / resume mid-broadcast) ----------
   function seekRace(bb, warm = 1.2) {
     if (!sim) throw new Error('createRaceView: seek in a race needs a plan');
@@ -638,7 +590,7 @@ export function createRaceView(container, opts = {}) {
     countdownIdx = countdowns.findIndex((c) => c[0] > b); if (countdownIdx < 0) countdownIdx = countdowns.length;
     photoDone = b >= sim.firstFinishB; raceDone = b >= sim.lastFinishB + 3.5; freeze = 0;
     replay = null; replayDone = b >= sim.firstFinishB + 1.1; curSlow = 1; hud.replay(false);
-    cuts.seek(b); hij.seek(b);
+    hij.seek(b);
   }
   function seekIntro(t) {
     const I = introState; if (!I) return;
@@ -668,6 +620,7 @@ export function createRaceView(container, opts = {}) {
 
   // ---------- main loop ----------
   let last = performance.now(), raf = 0;
+  let cheer = 0;
   const frameStats = { frames: 0, acc: 0, fps: 0 };
   function setFov(f) { if (Math.abs(camera.fov - f) > 0.01) { camera.fov = f; camera.updateProjectionMatrix(); } }
   function frame(dt, noRender = false) {
@@ -743,7 +696,6 @@ export function createRaceView(container, opts = {}) {
       else applyRace(b, freeze > 0 ? 0 : ddt);
       const shotType = director.shot?.type;
       updateSun(director.cam.look, WIDE_SHOTS.has(shotType) ? 160 : 70);
-      cuts.frame(ddt, b);
       if (!replay && b >= 0) hij.frame(ddt, b);
     } else if (mode === 'podium' && podium) {
       world.setOcclusionCorridor(null);
@@ -764,12 +716,11 @@ export function createRaceView(container, opts = {}) {
     world.update(wall);
     funfair?.update(wall);
     const rpos = ids.map((id) => runners[id].root.position);
-    crowd.update(wall, camera.position, rpos, mode === 'podium' ? 0.9 : null);
+    crowd.update(wall, camera.position, rpos, mode === 'podium' ? 0.9 : cheer > 0.02 ? 0.35 + 0.65 * cheer : null);
     weather.update(wall, Math.min(0.1, dt), camera, mode === 'race' && director ? director.cam.look : null, ids.map((id) => runners[id]));
-    hud.update(hudDt, mode === 'race' ? hudState(st, b > -1 && marketT == null && !replay && !cuts.active) : hudState(null, false));
+    hud.update(hudDt, mode === 'race' ? hudState(st, b > -1 && marketT == null && !replay) : hudState(null, false));
     hudDt = 0;
     renderer.render(scene, camera);
-    cuts.afterRender();
   }
   // Real elapsed wall time drives the clock (no slow motion on slow GPUs). It is sub-stepped in <=0.1 s chunks so no
   // event is skipped; a long gap (background tab) catches up at most MAX_CATCHUP s per frame.
@@ -794,7 +745,7 @@ export function createRaceView(container, opts = {}) {
     for (const id in rings) for (const c of rings[id].children) c.material.dispose(); ringGeo.dispose();
     clearPodium();
     for (const id of ids) { scene.remove(runners[id].root); runners[id].dispose(); }
-    cuts.dispose(); hij.dispose(); crowd.dispose(); weather.dispose(); funfair?.dispose(); dressing.dispose(); world.dispose(); hud.dispose();
+    hij.dispose(); crowd.dispose(); weather.dispose(); funfair?.dispose(); dressing.dispose(); world.dispose(); hud.dispose();
     scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
     disposeRunnerGeometry(); disposeMaterialCache();
     renderer.dispose(); renderer.forceContextLoss?.(); canvas.remove();
@@ -823,7 +774,7 @@ export function createRaceView(container, opts = {}) {
     },
     lookFrom(px, py, pz, lx, ly, lz, fov = 45) { mode = 'debugcam'; camera.position.set(px, py, pz); camera.lookAt(lx, ly, lz); setFov(fov); hud.setDim(true); renderer.render(scene, camera); },
     step(dt, render = true) { frame(dt, !render); },
-    cuts, hij,
+    hij,
     get mode() { return mode; },
     visual, get b() { return b; }, get shots() { return shots; }, get sim() { return sim; }, C, get director() { return director; }, renderer, scene, camera, info: () => renderer.info, fps: () => frameStats.fps,
   };
@@ -841,7 +792,9 @@ export function createRaceView(container, opts = {}) {
     setSpeed(x) { speed = Math.max(0.05, Number(x) || 1); },
     // the shell's players ([{ name, avatar: { emoji, colour } }]): backers show as avatars on the tower, tags and map
     setPlayers(list) { players = list || []; hud.setPlayers(players); updateRings(); },
-    seek,
+    seek, setCostumes,
+    setQuiet: (v) => hud.setQuiet(v), // a call panel has the floor
+    setCheer(v) { cheer = Math.max(0, Math.min(1, Number(v) || 0)); }, // 0..1: the sofa's roar gets the crowd going
     loadPlan(pl, { backedBy: bb } = {}) {
       if (mode === 'race') throw new Error('createRaceView: loadPlan during a race');
       if (bb) applyBackedBy(bb);

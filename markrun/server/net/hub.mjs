@@ -39,6 +39,7 @@ export function attachHub(server, game, { joinUrl, tvUrl, qrSvg, info = {}, tvKe
   const broadcast = () => { for (const c of clients) push(c); };
   game.on('change', broadcast);
   game.on('live', broadcast);
+  game.on('roar', (taps) => notifyTvs({ t: 'roar', taps }));
   game.on('kicked', (pid) => {
     for (const c of clients) if (c.playerId === pid) { send(c, { t: 'kicked' }); c.playerId = null; }
   });
@@ -148,7 +149,9 @@ export function attachHub(server, game, { joinUrl, tvUrl, qrSvg, info = {}, tvKe
       case 'ready': return game.ready(pid, m.value !== false);
       case 'inplay': await game.placeInPlay(pid, { runnerId: m.runnerId, stake: m.stake }); return send(c, { t: 'inplayOk' });
       case 'next': return game.phoneNext(pid);
-      case 'markAnswer': return game.markAnswer(pid, m.runnerId, m.answer);
+      case 'call': return game.callAnswer(pid, String(m.id || ''), m.answer);
+      case 'roar': return game.roar(pid, m.n);
+      case 'prank': return game.setPrank(pid, m.kind);
       case 'iAmMark': return game.setRunnerPlayer(pid, m.value !== false);
       case 'profile': return game.updateProfile(pid, { name: m.name, avatar: m.avatar });
       case 'react': {
@@ -202,7 +205,10 @@ export function attachHub(server, game, { joinUrl, tvUrl, qrSvg, info = {}, tvKe
       case 'forceLock': return game.forceLock();
       case 'marketOpen': return game.openMarket(m.roundId);
       case 'raceTime': return game.raceTime(m.roundId, m.b);
-      case 'markAsk': return game.markAsk(m.roundId, m.runnerId, m.index);
+      case 'callOpen': return game.callOpen(m.roundId, m.id, m.ms);
+      case 'callResolve': return game.callResolve(m.roundId, m.id);
+      case 'roarOpen': return game.roarOpen(m.roundId);
+      case 'roarClose': return game.roarClose(m.roundId);
       case 'refresh': {
         const toTvs = (msg) => { const s = JSON.stringify(msg); for (const o of clients) if (o.role === 'tv') send(o, s); };
         toTvs({ t: 'refresh', step: 'start', msg: 'Starting refresh (this uses the internet)…' });

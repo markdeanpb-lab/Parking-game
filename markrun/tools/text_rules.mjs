@@ -7,7 +7,7 @@
 // Files scanned, in this order. Anything new that matches these patterns is picked up automatically.
 export const FILE_PATTERNS = [
   'web/index.html', 'web/*.js',
-  'client/tv/index.html', 'client/phone/index.html', 'client/phone/*.js', 'client/tv/*.js', 'client/tv/race/*.js', 'client/tv/race/cutscenes/*.js', 'client/shared/*.js',
+  'client/tv/index.html', 'client/phone/index.html', 'client/phone/*.js', 'client/tv/*.js', 'client/tv/race/*.js', 'client/tv/race/hijinks/*.js', 'client/shared/*.js',
   'server/game/*.mjs', 'server/net/*.mjs',
 ];
 
@@ -37,7 +37,6 @@ export const EXCLUDED_FILES = {
 export const EXCLUDED_CONTEXTS = [
   { file: 'server/game/commentary.mjs', decl: 'COMMENTATORS', why: 'commentator names/bios are not displayed anywhere (the names inside lines are)' },
   { file: 'server/net/bets.mjs', decl: 'fallbackSettle', why: 'developer fallback when the game module fails to load' },
-  { file: 'server/game/cutscenes.mjs', key: 'ref', why: 'catalogue reference codes (docs only)' },
   { file: 'client/tv/race/hud.js', decl: 'CSS', why: 'stylesheet' },
   { file: 'client/tv/race/world.js', decl: 'FONT', why: 'font name' },
   { file: 'server/game/settle.mjs', decl: 'ordinal', why: 'ordinal suffixes st/nd/rd/th (grammar, not wording)' },
@@ -101,7 +100,7 @@ export const SECTIONS = [
   { prefix: 'PHL', title: 'PHONE: Joining and lobby', match: (u) => u.file === 'client/phone/index.html' || inFile('client/phone/main.js', 'net', 'topbar', 'renderJoin', 'doJoin', 'renderLobby', 'toast')(u) },
   { prefix: 'ERR', title: 'MESSAGES: Errors and warnings from the host', match: (u) => u.file.startsWith('server/net/') },
   // ---- the cold open and round intro ----
-  { prefix: 'CMT-OPN', title: 'COMMENTARY: Cold open (welcome to the players)', match: (u) => inFile('server/game/moments.mjs', 'coldOpenLines', 'list')(u) || inFile('server/game/cutscenes.mjs', 'newsDeskScript', 'newsDesk')(u) },
+  { prefix: 'CMT-OPN', title: 'COMMENTARY: Cold open (welcome to the players)', match: (u) => inFile('server/game/moments.mjs', 'coldOpenLines', 'list')(u) },
   { prefix: 'TVN', title: 'TV: News desk opening (presenters, headlines, ticker)', match: inFile('client/tv/main.js', 'PRESENTERS', 'newsDeskFallback', 'playNewsDesk') },
   { prefix: 'TTL', title: 'ROUND TITLES', match: inFile('server/game/characters.mjs', 'ROUND_TITLES', 'roundTitle') },
   { prefix: 'THM', title: 'THEMES: Labels and blurbs', match: (u) => inFile('server/game/themes.mjs')(u) || (u.file === 'server/game/round.mjs' && u.key === 'notice') },
@@ -143,8 +142,6 @@ export const SECTIONS = [
   { prefix: 'CMT-FST', title: 'COMMENTARY: Final stretch', match: bankIn('final_stretch') },
   { prefix: 'CMT-RUN', title: 'COMMENTARY: The run-in (position updates near the line)', match: bankIn('finale_close', 'finale_lead', 'finale_big', 'finale_second') },
   { prefix: 'CMT-FIN', title: 'COMMENTARY: The finish (winner, photo finish, second, last)', match: bankIn('finish_win', 'finish_photo', 'finish_photo_pam', 'finish_second', 'finish_last', 'finish_last_pam') },
-  { prefix: 'CUT', title: 'RACE: Cutscenes (gags triggered by real pacing)', match: inFile('server/game/cutscenes.mjs') },
-  { prefix: 'CUV', title: 'RACE: Cutscene captions, signs and name tags (3D)', match: (u) => u.file.startsWith('client/tv/race/cutscenes/') },
   { prefix: 'HUD', title: 'RACE: 3D broadcast banners, HUD and park signs', match: (u) => u.file.startsWith('client/tv/race/') || u.file === 'client/tv/fallback-race.js' },
   { prefix: 'TVH', title: 'TV: Race screen and halfway market', match: inFile('client/tv/main.js', 'marketHtml', 'raceScreen') },
   { prefix: 'PHR', title: 'PHONE: During the race and the halfway market', match: inFile('client/phone/main.js', 'renderRace', 'renderMarket') },

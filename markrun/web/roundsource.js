@@ -52,6 +52,7 @@ export function createWebRoundSource({ hist, sess, fixture, log = console }) {
     betRevealOrder: (round, betsByPlayer, bankrolls, players) => call('betRevealOrder', round, betsByPlayer, bankrolls, players),
     inPlayMarket: (round) => call('inPlayMarket', round),
     personaliseCommentary: (round, betsByPlayer, players) => call('personaliseCommentary', round, betsByPlayer, players, round?.racePlan),
+    planLiveFun: (round, betsByPlayer, players) => (round?.source === 'game' ? call('planLiveFun', round, betsByPlayer, players) : undefined),
     sessionSuperlatives(history, players) {
       if (!has('sessionSuperlatives')) return history.some((h) => h.round?.hidden?.fixture) ? fixtureSuperlatives(history, players) : undefined;
       try { return game.sessionSuperlatives(history, players); } catch (e) { log.warn('[markrun] sessionSuperlatives failed:', e.message); return undefined; }

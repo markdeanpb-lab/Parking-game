@@ -1,8 +1,7 @@
 // Broadcast HUD overlay (DOM over the canvas). Leaves the bottom ~15% clear for the shell's subtitles.
 // Shell visual language: Lilita One display type, theme tokens (client/shared/theme.css), chunky slanted panels with ink
 // outlines and drop shadows, big yellow outlined numerals.
-// - Position tower (top-left): big slanted rows, runner portrait + shortName (never truncated) + the backing players'
-//   avatars; top 3 + backed runners only.
+// - Running order (bottom bar): all five places left to right, portrait + shortName + the backing players' avatars.
 // - PiP course map (top-right) during the race: every runner as a dot, backed runners ringed in the backer's colour.
 // - Floating name tags above runners (positioned by index.js; never stacked, hidden in close-ups).
 // - Event banners: one at a time in the lower third (above the subtitles), full colour.
@@ -24,36 +23,42 @@ const CSS = `
 .mr-pill b{font-weight:400;color:var(--yellow);-webkit-text-stroke:calc(var(--u)*.2) var(--ink);paint-order:stroke fill}
 .mr-pill .mr-sep{width:calc(var(--u)*.2);align-self:stretch;background:rgba(20,24,60,.45);border-radius:2px}
 .mr-pill .mr-clk{font-family:var(--body);font-weight:900;font-size:.72em;opacity:.8}
-/* position tower */
-.mr-tower{position:absolute;left:calc(var(--u)*1.6);top:calc(var(--u)*4.6);width:calc(var(--u)*29)}
-.mr-row{position:absolute;left:0;top:0;width:100%;height:calc(var(--u)*3.5);display:flex;align-items:center;transition:transform var(--slow) var(--ease),opacity var(--slow) var(--ease)}
+/* the running order: one bar along the bottom, all five places, left to right (nothing in the action area) */
+.mr-tower{position:absolute;left:50%;bottom:calc(var(--u)*1);width:calc(var(--u)*72);height:calc(var(--u)*4.5);margin-left:calc(var(--u)*-36)}
+.mr-row{position:absolute;left:0;top:0;width:20%;height:100%;padding:0 calc(var(--u)*.25);transition:transform 520ms cubic-bezier(.3,1.25,.4,1),opacity var(--slow) var(--ease)}
 .mr-row.snap{transition:opacity var(--slow) var(--ease)}
 .mr-row.off{opacity:0}
-.mr-row .mr-pos{width:calc(var(--u)*4.6);flex-shrink:0;font-size:calc(var(--u)*3.1);text-align:center;line-height:1}
-.mr-row .mr-pos sup{font-size:.45em;vertical-align:top;margin-left:1px}
-.mr-row .mr-card{flex:1;min-width:0;height:calc(var(--u)*3.1);display:flex;align-items:center;gap:calc(var(--u)*.6);padding:0 calc(var(--u)*.7) 0 0;background:linear-gradient(180deg,#3d86ff,#2457c8);border:var(--ol) solid var(--ink);box-shadow:0 calc(var(--u)*.3) 0 var(--ink);border-radius:calc(var(--u)*.7);transform:skewX(var(--sk))}
+.mr-row.up{z-index:2}
+.mr-row .mr-card{position:relative;height:100%;display:flex;align-items:center;gap:calc(var(--u)*.45);padding:0 calc(var(--u)*.5) 0 calc(var(--u)*.2);background:linear-gradient(180deg,color-mix(in srgb,var(--rc) 82%,#fff),var(--rc));border:var(--ol) solid var(--ink);box-shadow:0 calc(var(--u)*.3) 0 var(--ink);border-radius:calc(var(--u)*.7);transform:skewX(var(--sk))}
 .mr-row .mr-card>*{transform:skewX(var(--usk))}
-.mr-row .mr-chip{width:calc(var(--u)*3.6);height:calc(100% + var(--u)*.7);margin:calc(var(--u)*-.35) 0 calc(var(--u)*-.35) calc(var(--u)*-.6);flex-shrink:0;display:flex;align-items:center;justify-content:center}
-.mr-row .mr-chip svg{width:calc(var(--u)*3.6);height:calc(var(--u)*3.6);display:block;filter:drop-shadow(0 calc(var(--u)*.15) 0 var(--ink))}
-.mr-row .mr-name{flex:1 0 auto;font-size:calc(var(--u)*2.05);line-height:1;white-space:nowrap;-webkit-text-stroke:calc(var(--u)*.22) var(--ink);paint-order:stroke fill}
-.mr-row .mr-gap{font-family:var(--body);font-weight:900;font-size:calc(var(--u)*1.35);color:#e3ecff;white-space:nowrap}
-.mr-row.lead .mr-card{background:linear-gradient(180deg,#ffe066,#ffb21f)}
-.mr-row.lead .mr-name{color:#fff}
-.mr-row.lead .mr-gap{color:var(--ink)}
-.mr-row.fin .mr-gap{color:#9dffb4}
-.mr-row.lead.fin .mr-gap{color:var(--ink)}
+.mr-row .mr-chip{position:relative;width:calc(var(--u)*4);height:calc(var(--u)*4);flex-shrink:0;margin-top:calc(var(--u)*-.9)}
+.mr-row .mr-chip svg{width:100%;height:100%;display:block;filter:drop-shadow(0 calc(var(--u)*.15) 0 var(--ink))}
+.mr-row .mr-pos{position:absolute;left:calc(var(--u)*-.55);bottom:calc(var(--u)*-1.15);font-size:calc(var(--u)*2.5);line-height:1}
+.mr-row .mr-pos sup{font-size:.45em;vertical-align:top;margin-left:1px}
+.mr-row .mr-col{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:calc(var(--u)*.12)}
+.mr-row .mr-name{font-size:calc(var(--u)*var(--fs,1.5));line-height:1.05;white-space:nowrap;-webkit-text-stroke:calc(var(--u)*.2) var(--ink);paint-order:stroke fill}
+.mr-row .mr-sub{display:flex;align-items:center;gap:calc(var(--u)*.4);height:calc(var(--u)*1.75)}
+.mr-row .mr-gap{font-family:var(--body);font-weight:900;font-size:calc(var(--u)*1.2);color:#fff;white-space:nowrap;text-shadow:0 1px 0 var(--ink),0 0 3px var(--ink)}
+.mr-row.lead .mr-card{outline:calc(var(--u)*.28) solid var(--yellow);outline-offset:0}
+.mr-row.backed .mr-card{box-shadow:0 calc(var(--u)*.3) 0 var(--ink),0 0 calc(var(--u)*.8) rgba(255,255,255,.55)}
+.mr-row.moved-up .mr-card{animation:mrup .8s var(--ease)}.mr-row.moved-down .mr-card{animation:mrdown .8s var(--ease)}
+@keyframes mrup{30%{transform:skewX(var(--sk)) translateY(-18%);filter:brightness(1.35)}}
+@keyframes mrdown{30%{transform:skewX(var(--sk)) translateY(12%);filter:brightness(.6)}}
 .mr-avs{display:inline-flex;flex-shrink:0}
-.mr-av{display:inline-flex;align-items:center;justify-content:center;width:calc(var(--u)*2.5);height:calc(var(--u)*2.5);margin-left:calc(var(--u)*-.5);border-radius:50%;background:var(--bc);border:calc(var(--u)*.22) solid var(--ink);font-family:var(--emo);font-size:calc(var(--u)*1.45);line-height:1;box-shadow:0 calc(var(--u)*.15) 0 rgba(0,0,0,.35)}
+.mr-av{display:inline-flex;align-items:center;justify-content:center;width:calc(var(--u)*2.1);height:calc(var(--u)*2.1);margin-left:calc(var(--u)*-.5);border-radius:50%;background:var(--bc);border:calc(var(--u)*.2) solid var(--ink);font-family:var(--emo);font-size:calc(var(--u)*1.2);line-height:1}
 .mr-av:first-child{margin-left:0}
-.mr-av.txt{font-family:var(--font-display,"Lilita One",sans-serif);font-size:calc(var(--u)*1.25);color:var(--ink)}
+.mr-av.txt{font-family:var(--font-display,"Lilita One",sans-serif);font-size:calc(var(--u)*1.1);color:var(--ink)}
 /* PiP course map */
-.mr-map{position:absolute;right:calc(var(--u)*1.6);top:calc(var(--u)*1.3);width:calc(var(--u)*13.5);height:calc(var(--u)*16);transition:opacity var(--slow) var(--ease)}
+.mr-map{position:absolute;right:calc(var(--u)*1.6);top:calc(var(--u)*1.3);width:calc(var(--u)*11);height:calc(var(--u)*13);transition:opacity var(--slow) var(--ease)}
 .mr-hud.mr-nomap .mr-map{opacity:0}
 .mr-map canvas{position:relative;width:100%;height:100%;display:block}
 .mr-mapwrap{position:absolute;inset:0;background:rgba(255,255,255,.82);border:var(--ol) solid var(--ink);border-radius:calc(var(--u)*1.1);box-shadow:var(--drop)}
 .mr-maplbl{position:absolute;left:50%;bottom:calc(var(--u)*-1.1);transform:translateX(-50%) skewX(var(--sk));background:var(--ink);padding:0 calc(var(--u)*.8);border-radius:calc(var(--u)*.5);font-size:calc(var(--u)*1.1);white-space:nowrap}
 /* event banners: lower third, above the subtitles */
-.mr-banner{position:absolute;left:50%;bottom:18.5%;transform:translate(-50%,0) scale(0);text-align:center;white-space:nowrap;transition:transform var(--fast) var(--ease)}
+.mr-hud.mr-quiet .mr-banner{opacity:0}
+body.callui .mr-banner,body.callui .mr-top{opacity:0}
+body.callui .mr-map{opacity:.35}
+.mr-banner{position:absolute;left:50%;bottom:20%;transform:translate(-50%,0) scale(0);text-align:center;white-space:nowrap;transition:transform var(--fast) var(--ease)}
 .mr-banner.on{transform:translate(-50%,0) scale(1)}
 .mr-banner .mr-b1{display:inline-block;box-shadow:var(--drop);padding:calc(var(--u)*.1) calc(var(--u)*2);font-size:calc(var(--u)*3.4);line-height:1.1;background:var(--pink);border:var(--ol) solid var(--ink);border-radius:calc(var(--u)*1.1);transform:skewX(var(--sk)) rotate(-2deg)}
 .mr-banner .mr-b1 span{display:inline-block;transform:skewX(var(--usk));-webkit-text-stroke:calc(var(--u)*.3) var(--ink);paint-order:stroke fill}
@@ -126,16 +131,6 @@ const CSS = `
 .mr-wipe{position:absolute;top:-10%;bottom:-10%;left:-60%;width:45%;background:linear-gradient(90deg,var(--blue),var(--blue2));border-left:var(--ol) solid var(--ink);border-right:var(--ol) solid var(--ink);transform:skewX(var(--sk)) translateX(0);opacity:0}
 .mr-wipe.go{animation:mrwipe var(--slow) var(--ease)}
 @keyframes mrwipe{0%{opacity:1;transform:skewX(var(--sk)) translateX(0)}100%{opacity:1;transform:skewX(var(--sk)) translateX(420%)}}
-/* closing-gap bar (one backed duel), under the map */
-.mr-close{position:absolute;right:calc(var(--u)*1.6);top:calc(var(--u)*1.3);display:flex;align-items:center;gap:calc(var(--u)*.6);padding:calc(var(--u)*.3) calc(var(--u)*1.1) calc(var(--u)*.3) calc(var(--u)*.4);background:linear-gradient(180deg,#3d86ff,#2457c8);border:var(--ol) solid var(--ink);box-shadow:var(--drop);border-radius:calc(var(--u)*.8);transform:skewX(var(--sk));font-family:var(--body);font-weight:900;font-size:calc(var(--u)*1.45);opacity:0;transition:opacity var(--slow) var(--ease),top var(--slow) var(--ease),background var(--fast) var(--ease);white-space:nowrap}
-.mr-close>*{transform:skewX(var(--usk))}
-.mr-close.on{opacity:1}
-.mr-hud:not(.mr-nomap) .mr-close{top:calc(var(--u)*19.4)}
-.mr-close .mr-cc{width:calc(var(--u)*2.2);height:calc(var(--u)*2.2);flex-shrink:0}
-.mr-close .mr-cc svg{width:100%;height:100%;display:block}
-.mr-close b{font-family:var(--font-display,"Lilita One",sans-serif);font-weight:400;color:var(--yellow);-webkit-text-stroke:calc(var(--u)*.18) var(--ink);paint-order:stroke fill}
-.mr-close.hot{background:linear-gradient(180deg,#ff6b74,#e8313f)}
-.mr-close.hot b{color:#fff}
 `;
 
 const ord = (n) => `${n}<sup>${['th', 'st', 'nd', 'rd'][(n % 100 > 10 && n % 100 < 14) || n % 10 > 3 ? 0 : n % 10]}</sup>`;
@@ -172,7 +167,7 @@ export function createHud(container, { runners, backedBy = {}, players = [], cou
     <div class="mr-market"><div class="mr-m1">MARKET OPEN</div><div class="mr-m2"></div></div>
     <div class="mr-title"><div class="mr-t0"></div><span class="mr-t1"></span><div class="mr-t2"></div></div>
     <div class="mr-results"></div>
-    <div class="mr-close"><span class="mr-cc"></span><span><b class="mr-cn"></b> <span class="mr-ct"></span></span></div><div class="mr-replayframe"></div><div class="mr-replay"><i></i><span>REPLAY</span></div><div class="mr-wipe"></div>`;
+    <div class="mr-replayframe"></div><div class="mr-replay"><i></i><span>REPLAY</span></div><div class="mr-wipe"></div>`;
   container.appendChild(root);
   const q = (s) => root.querySelector(s);
   const K = {}; root.querySelectorAll('[data-k]').forEach((e) => (K[e.dataset.k] = e));
@@ -181,12 +176,11 @@ export function createHud(container, { runners, backedBy = {}, players = [], cou
   const tags = {};
   const pub = Object.fromEntries(runners.map((r) => [r.id, r]));
   const face = (r, px) => runnerPortrait(r, { size: px, idSuffix: `h${(uid++).toString(36)}` });
-  // one width for every row, wide enough for the longest shortName + gap + two avatars (never truncated)
-  const longest = Math.max(...runners.map((r) => shortOf(r).length));
-  tower.style.width = `calc(var(--u) * ${Math.max(27, Math.min(44, 19 + longest * 1.08)).toFixed(1)})`;
   for (const r of runners) {
     const row = document.createElement('div'); row.className = 'mr-row off snap';
-    row.innerHTML = `<div class="mr-pos mr-num">1</div><div class="mr-card" style="border-left:calc(var(--u)*.55) solid ${esc(r.colour.primary)}"><span class="mr-chip">${face(r, 64)}</span><div class="mr-name">${esc(shortOf(r))}</div><div class="mr-gap"></div><span class="mr-avs"></span></div>`;
+    row.style.setProperty('--rc', r.colour.primary);
+    row.style.setProperty('--fs', Math.min(1.5, 19.2 / Math.max(8, shortOf(r).length)).toFixed(2));
+    row.innerHTML = `<div class="mr-card"><span class="mr-chip">${face(r, 80)}<span class="mr-pos mr-num">1</span></span><div class="mr-col"><div class="mr-name">${esc(shortOf(r))}</div><div class="mr-sub"><span class="mr-avs"></span><span class="mr-gap"></span></div></div></div>`;
     tower.appendChild(row); rows[r.id] = { el: row, pos: row.querySelector('.mr-pos'), gap: row.querySelector('.mr-gap'), last: '', shown: false, y: 0 };
     const tag = document.createElement('div'); tag.className = 'mr-tag';
     tag.innerHTML = `<span class="mr-tp"></span><span class="mr-tn" style="background:${esc(r.colour.primary)}"><span>${esc(shortOf(r))}</span></span><span class="mr-avs"></span>`;
@@ -268,34 +262,26 @@ export function createHud(container, { runners, backedBy = {}, players = [], cou
     else if (bannerT < 0) { bannerT = Math.min(0, bannerT + dt); if (bannerT === 0) popBanner(); }
     if (!s) return;
     if (s.map != null) root.classList.toggle('mr-nomap', !s.map);
-    if ('closing' in s) {
-      const c = s.closing, el = q('.mr-close');
-      el.classList.toggle('on', !!c);
-      if (c) {
-        el.classList.toggle('hot', !!c.hot);
-        if (el.dataset.who !== c.id) { el.dataset.who = c.id; el.querySelector('.mr-cc').innerHTML = c.id && pub[c.id] ? face(pub[c.id], 44) : ''; }
-        el.querySelector('.mr-cn').textContent = c.name; el.querySelector('.mr-ct').textContent = c.text;
-      }
-    }
     if (s.raceS != null) K.clock.textContent = fmt(s.raceS);
     if (s.leaderM != null) {
       K.lap.textContent = s.leaderM >= 2500 ? '2' : '1';
       K.dist.textContent = `${(Math.min(5000, s.leaderM) / 1000).toFixed(1)} KM`;
     }
     if (s.order) {
-      const rowH = (tower.querySelector('.mr-row')?.offsetHeight || 60) * 1.12;
-      let slot = 0;
+      const slotW = tower.offsetWidth / 5;
       s.order.forEach((o, i) => {
         const r = rows[o.id]; if (!r) return;
         if (o.hidden) { if (r.shown) { r.shown = false; r.el.classList.add('off'); } return; }
-        if (slot === 3) slot += 0.3; // small gap before backed runners outside the top 3
-        const y = slot * rowH; slot++;
-        if (!r.shown) {
-          // appear in place (no slide from a stale slot), then fade in
-          r.el.classList.add('snap'); r.el.style.transform = `translateY(${y}px)`; void r.el.offsetWidth;
+        const x = i * slotW;
+        if (!r.shown) { // appear in place, then fade in
+          r.el.classList.add('snap'); r.el.style.transform = `translateX(${x}px)`; void r.el.offsetWidth;
           r.el.classList.remove('off'); r.shown = true; requestAnimationFrame(() => r.el.classList.remove('snap'));
-        } else if (Math.abs(r.y - y) > 0.5) r.el.style.transform = `translateY(${y}px)`;
-        r.y = y;
+        } else if (Math.abs(r.y - x) > 0.5) {
+          r.el.style.transform = `translateX(${x}px)`;
+          const cls = x < r.y ? 'moved-up' : 'moved-down';
+          r.el.classList.remove('moved-up', 'moved-down'); void r.el.offsetWidth; r.el.classList.add(cls); r.el.classList.toggle('up', x < r.y);
+        }
+        r.y = x;
         const key = `${i}|${o.gapText}|${o.finished}|${o.posHtml || ''}`;
         if (key !== r.last) {
           r.last = key; r.pos.innerHTML = o.posHtml ?? ord(i + 1);
@@ -324,6 +310,7 @@ export function createHud(container, { runners, backedBy = {}, players = [], cou
       }
     }
   }
+  function setQuiet(b) { root.classList.toggle('mr-quiet', !!b); } // a gag or a call has the floor: no event banners
   function setDim(b) { root.classList.toggle('mr-dim', !!b); }
   function setDimTop(b) { root.classList.toggle('mr-dimtop', !!b); }
   function clearBanner() { bannerT = 0; bannerQ.length = 0; banner.classList.remove('on'); }
@@ -373,7 +360,7 @@ export function createHud(container, { runners, backedBy = {}, players = [], cou
     requestAnimationFrame(() => el.classList.add('on'));
   }
   function dispose() { root.remove(); }
-  return { root, update, setBackedBy, setPlayers, tagSize, replay, wipe, redrawMap, showBanner, clearBanner, setDim, setDimTop, introCard, countdown, photo, photoResult, photoLine, results, market, titleCard, dispose };
+  return { root, update, setBackedBy, setPlayers, tagSize, replay, wipe, redrawMap, showBanner, clearBanner, setQuiet, setDim, setDimTop, introCard, countdown, photo, photoResult, photoLine, results, market, titleCard, dispose };
 }
 
 // shortName from the game module, else an abbreviated nickname that fits the tower

@@ -176,7 +176,7 @@ export function buildRacePlan(roundId, runners, opts = {}) {
 // at `rate` race-s per broadcast-s (default 1 = real time) inside each window [t0, t1] (race seconds), blending in and out
 // over `ramp` race seconds either side. Every runner shares the one clock, so positions, order and times are untouched.
 // If the slowed broadcast runs past maxDurationS, the middle of the race (outside the windows, the start and the finale)
-// is sped up evenly to pay for it (never more than 1.8x). Every broadcastS in events / commentary / cutscenes / hijinks is
+// is sped up evenly to pay for it (never more than 1.8x). Every broadcastS in events / commentary / hijinks is
 // recomputed from its race moment.
 export function retimeForWindows(plan, windows = [], { maxDurationS = null, maxSpeedup = 1.8 } = {}) {
   const old = plan.timeMap, M = old.map, n = M.length - 1;
@@ -201,9 +201,8 @@ export function retimeForWindows(plan, windows = [], { maxDurationS = null, maxS
   const events = (plan.events || []).map((e) => ({ ...e, broadcastS: e.raceS != null ? fromRace(e.raceS) : re(e.broadcastS),
     ...(e.endBroadcastS != null ? { endBroadcastS: e.endRaceS != null ? fromRace(e.endRaceS) : re(e.endBroadcastS) } : {}) }));
   const commentary = plan.commentary && plan.commentary.map((c) => ({ ...c, broadcastS: c.eventRef?.raceS != null && Math.abs(re(c.broadcastS) - fromRace(c.eventRef.raceS)) < 0.05 ? fromRace(c.eventRef.raceS) : re(c.broadcastS) }));
-  const cutscenes = plan.cutscenes && plan.cutscenes.map((c) => ({ ...c, atBroadcastS: re(c.atBroadcastS) }));
   const hijinks = plan.hijinks && plan.hijinks.map((h) => retimeHijink(h, re, fromRace));
-  return { ...plan, timeMap, events, ...(commentary ? { commentary } : {}), ...(cutscenes ? { cutscenes } : {}), ...(hijinks ? { hijinks } : {}) };
+  return { ...plan, timeMap, events, ...(commentary ? { commentary } : {}), ...(hijinks ? { hijinks } : {}) };
 }
 // a hijink's broadcast fields from its race-time fields (raceS: { telegraph, at, beat, until }) when it has them
 function retimeHijink(h, re, fromRace) {

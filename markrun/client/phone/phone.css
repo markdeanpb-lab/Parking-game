@@ -323,17 +323,39 @@ body.phone input { user-select: text; -webkit-user-select: text; }
   .tray .tb2 .btn { min-height: 50px; }
 }
 
-/* "Remember this one?" (results reveal, phase 3) */
-.mk-time { position: relative; height: 12px; margin: 0 12px 8px; border-radius: 8px; background: rgba(255,255,255,.3); border: 2px solid var(--ink); overflow: visible; }
-.mk-time i { position: absolute; left: 0; top: 0; bottom: 0; width: calc(var(--p, 1) * 100%); background: var(--sun); border-radius: 6px; transition: width .25s linear; }
-.mk-time span { position: absolute; right: 0; top: -26px; font-family: var(--font-display); font-size: 18px; color: #fff; text-shadow: 0 2px 0 var(--ink); }
-.mk-run { margin: 12px 8px 0; padding: 14px 16px; background: #fff; color: var(--ink); border: 4px solid var(--ink); border-radius: 18px; box-shadow: 0 5px 0 var(--ink); text-align: center; }
-.mk-run .mk-date { font-family: var(--font-display); font-size: 22px; color: var(--panel-deep); }
-.mk-run .mk-title { font-family: var(--font-display); font-size: 28px; line-height: 1.08; margin: 6px 0; overflow-wrap: anywhere; }
-.mk-run .mk-meta .num { font-size: 30px; }
-.mk-run .mk-meta small { display: block; font-size: 14px; font-weight: 800; color: #4a5080; line-height: 1.25; margin-top: 4px; }
-.mk-done { flex: 1; text-align: center; font-family: var(--font-display); font-size: 22px; color: #fff; text-shadow: 0 2px 0 var(--ink); padding: 14px 0; }
-.scr.markq .acts { gap: 10px; }
+/* dress your rival's runner */
+.pranks { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 6px; }
+.prank { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 136px; padding: 10px; background: #fff; color: var(--ink); border: 4px solid var(--ink); border-radius: 20px; box-shadow: 0 6px 0 var(--ink); cursor: pointer; }
+.prank span { font-family: var(--emoji); font-size: 58px; line-height: 1; } .prank b { font-family: var(--font-display); font-weight: 400; font-size: 19px; line-height: 1.05; }
+.prank:active { transform: translateY(4px); box-shadow: 0 2px 0 var(--ink); }
+.prank.on { background: var(--sun); outline: 5px solid #fff; animation: wiggle .4s ease; }
+@keyframes wiggle { 25% { transform: rotate(-4deg) scale(1.05); } 75% { transform: rotate(4deg) scale(1.05); } }
+
+/* UH OH! call */
+.scr.call { background: var(--c1); padding: calc(env(safe-area-inset-top) + 0px) 14px calc(env(safe-area-inset-bottom) + 10px); gap: 12px; animation: uh-in .3s cubic-bezier(.2,1.4,.4,1); }
+@keyframes uh-in { from { transform: scale(.85); opacity: 0; } }
+.cbar { height: 16px; margin: 0 -14px; background: rgba(20,24,60,.45); } .cbar i { display: block; height: 100%; background: var(--sun); transform-origin: left; animation: bar-out linear both; }
+@keyframes bar-out { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+.ctop { text-align: center; color: #fff; } .ctop .uh { font-size: 60px; line-height: 1.05; animation: shake-uh .45s ease-in-out infinite; }
+@keyframes shake-uh { 0%,100% { transform: rotate(-2deg); } 50% { transform: rotate(2deg) scale(1.05); } }
+.cw { display: flex; align-items: center; justify-content: center; gap: 10px; text-align: left; } .cw b { display: block; font-family: var(--font-display); font-weight: 400; font-size: 28px; line-height: 1; text-shadow: 0 3px 0 var(--ink); } .cw small { font-weight: 900; font-size: 15px; }
+.ctop .cq { font-family: var(--font-display); font-size: 27px; margin-top: 4px; text-shadow: 0 3px 0 var(--ink); }
+.cb { flex: 1; display: flex; align-items: center; justify-content: center; gap: 16px; border: 5px solid var(--ink); border-radius: 26px; box-shadow: 0 8px 0 var(--ink); font-family: var(--font-display); font-size: 40px; color: var(--ink); touch-action: manipulation; cursor: pointer; }
+.cb span { font-family: var(--emoji); font-size: 54px; }
+.cb.yes { background: var(--sun); } .cb.no { background: #fff; }
+.cb:active, .cb.on { transform: translateY(6px); box-shadow: 0 2px 0 var(--ink); }
+.scr.call.answered .cb:not(.on) { opacity: .4; } .cb.on { outline: 6px solid #fff; }
+.cfoot { text-align: center; font-weight: 900; font-size: 17px; color: #fff; text-shadow: 0 2px 0 var(--ink); }
+.scr.callr .main { justify-content: center; } .scr.callr.ok { background: #1c8f58; } .scr.callr.bad { background: #5a3f8f; }
+
+/* the ROAR */
+.scr.roar { background: var(--c1); align-items: center; justify-content: space-evenly; touch-action: none; user-select: none; -webkit-user-select: none; padding-bottom: calc(env(safe-area-inset-bottom) + 12px); overflow: hidden; }
+.rq { font-size: 40px; text-align: center; line-height: 1.05; padding: 0 12px; }
+.rbtn { position: relative; width: min(78vw, 44dvh); aspect-ratio: 1; border-radius: 50%; background: var(--sun); border: 8px solid var(--ink); box-shadow: 0 14px 0 var(--ink); display: grid; place-items: center; }
+.rbtn .rp { font-family: var(--emoji); font-size: 120px; line-height: 1; margin-top: -34px; }
+.rbtn b { position: absolute; bottom: 7%; font-family: var(--font-display); font-weight: 400; font-size: 54px; color: #fff; -webkit-text-stroke: 9px var(--ink); paint-order: stroke fill; }
+.rbtn.hit { animation: mash .13s ease-out; } @keyframes mash { 40% { transform: translateY(12px) scale(.95); box-shadow: 0 2px 0 var(--ink); } }
+.rn2 { font-size: 64px; color: #fff; }
 
 /* stake tray open on the runner screen: compact the hero + clues so the tray always fits without scrolling */
 .rhead.hero.traying .rp svg { width: 72px !important; height: 72px !important; }

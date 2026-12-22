@@ -1,7 +1,7 @@
 // MARKRUN phone controller: a click-through flow of single-purpose screens (no vertical scrolling).
 // Join -> lobby -> this round (theme + budget) -> meet the field (one runner per screen) -> head-to-head duel ->
-// funfair side bet (Funfair Stakes only) -> review -> HOLD to lock -> locked -> race (your runners live + reactions) ->
-// halfway market -> results (one card per screen) -> standings.
+// funfair side bet (Funfair Stakes only) -> dress your rival's runner -> review -> HOLD to lock -> race (your runners
+// live, UH OH calls, halfway market, the final-straight ROAR) -> payout -> standings.
 // Economy: a fresh betting BUDGET every round ("Budget left" while betting); the round's net is banked into a SCORE.
 import { connect } from '../shared/net.js';
 import { $, $$, esc, money, signedMoney, ordinalHtml, avatarHtml, runnerById, runnerShort, betLabel, betRunnerId, oddsText, betOutcome, confetti, clueParts, betWin, rankHtml, runnerRank, winsHtml, EXAMPLE_STAKE, themeIcon, clueHeadline } from '../shared/ui.js';
@@ -122,12 +122,13 @@ function onState() {
   render();
 }
 
+const stageIs = (name) => (S.resultStages || []).indexOf(name);
+const paid = () => S.resultsStage >= Math.max(0, stageIs('payouts'));
 function key() {
   if (!me) return `join|${lobby?.canJoin}|${(lobby?.players || []).map((p) => p.id + p.connected).join()}`;
   const ph = S.phase;
   if (ph === 'INTRO' || ph === 'BETTING') return `bet|${S.round?.roundId}|${me.locked ? 'L' : 'O'}|${S.revealed}`;
-  if (ph === 'RESULTS' && me.markPrompt) return `res|${S.round?.roundId}|mark|${me.markPrompt.runnerId}|${me.markPrompt.answer || ''}`;
-  if (ph === 'RESULTS') return `res|${S.round?.roundId}|${S.resultsStage >= 3 ? 'pay' : S.resultsStage >= 2 ? 'who' : 'wait'}`;
+  if (ph === 'RESULTS') return `res|${S.round?.roundId}|${paid() ? 'pay' : 'wait'}`;
   return `${ph}|${S.round?.roundId || ''}|${S.gameNumber}`;
 }
 
@@ -252,6 +253,7 @@ function steps() {
     ...[...r.runners].sort((a, b) => a.lane - b.lane).map((x) => ({ kind: 'runner', id: x.id })),
     ...matchups().map((m) => ({ kind: 'h2h', id: m.id })),
     ...(r.props || []).map((p) => ({ kind: 'prop', id: p.id })),
+    ...(me.prank ? [{ kind: 'prank', id: 'prank' }] : []),
     { kind: 'review' },
   ];
 }
@@ -264,7 +266,7 @@ function dotsHtml(list) {
     const bet = findBet('win', st.id);
     return `<button class="face ${i === step ? 'on' : ''} ${bet ? 'bet' : ''}" data-go="${i}" aria-label="${esc(runnerShort(r))}"><span class="fp">${portrait(r, 34)}</span><span class="fo">${RANK_SHORT(S.round, r)}</span></button>`;
   }).join('');
-  const others = list.map((st, i) => (st.kind === 'runner' || st.kind === 'review' || st.kind === 'round' ? '' : `<i class="${i === step ? 'on' : ''} ${findBet(st.kind, st.id) ? 'bet' : ''}" data-go="${i}"></i>`)).join('');
+  const others = list.map((st, i) => (st.kind === 'runner' || st.kind === 'review' || st.kind === 'round' ? '' : `<i class="${i === step ? 'on' : ''} ${(st.kind === 'prank' ? me.prank?.picked : findBet(st.kind, st.id)) ? 'bet' : ''}" data-go="${i}"></i>`)).join('');
   const onReview = list[step]?.kind === 'review';
   const th = `<button class="tbtn ${step === 0 ? 'on' : ''}" data-go="0" aria-label="This round">${themeIcon(S.round.theme)}</button>`;
   return `<div class="strip">${th}${faces}${others ? `<span class="sdots">${others}</span>` : ''}${onReview ? '' : `<button class="rvbtn" data-go="${list.length - 1}">Review ›</button>`}</div>`;
@@ -331,6 +333,12 @@ function renderFlow() {
       ${lines.length ? `<div class="hints">${lines.map((x) => `<div>🎢 ${esc(x)}</div>`).join('')}</div>` : ''}
       <div class="sides">${yn('yes')}${yn('no')}</div>`;
     acts = tray ? trayHtml() : `${navBack}<button class="btn ${bet ? 'blue' : 'white'} grow" data-nav="1">${bet ? 'Next ›' : 'Skip ›'}</button>`;
+  } else if (st.kind === 'prank') {
+    const pk = me.prank;
+    main = `<div class="kick">🤫 SABOTAGE (FASHION ONLY)</div><h1 class="h">What is ${esc(pk.rivalName)}'s runner wearing?</h1>
+      <div class="pranks">${pk.hand.map((x) => `<button class="prank ${pk.picked === x.id ? 'on' : ''}" data-prank="${x.id}"><span>${x.emoji}</span><b>${esc(x.label)}</b></button>`).join('')}</div>
+      <p class="sub small">Whoever ${esc(pk.rivalName)} backs runs the whole race in it.</p>`;
+    acts = `${navBack}<button class="btn ${pk.picked ? 'blue' : 'white'} grow" data-nav="1">${pk.picked ? 'Next ›' : 'Surprise me ›'}</button>`;
   } else {
     const open = S.phase === 'BETTING';
     const lines = slip.map((b, i) => `<div class="rv-line"><div class="rl"><span>${esc(betLabel(S.round, b))}</span><small>${esc(money(b.stake))} wins <b>${money(betWin(S.round, b))}</b> · ${esc(oddsText(S.round, b))}</small></div><b>${money(b.stake)}</b><button class="x" data-rm="${i}" aria-label="Remove">✕</button></div>`).join('');
@@ -381,6 +389,11 @@ function wireFlow(list) {
     const b = e.target.closest('button, [data-go]'); if (!b) return;
     if (b.dataset.go != null && b.dataset.go !== '') { tray = null; step = Number(b.dataset.go); return renderFlow(); }
     if (b.dataset.nav) return go(Number(b.dataset.nav));
+    if (b.dataset.prank) {
+      me.prank.picked = b.dataset.prank; send({ t: 'prank', kind: b.dataset.prank }); vibrate([15, 30, 40]); audio.play('pop');
+      renderFlow(); const at = step; clearTimeout(wireFlow.t); wireFlow.t = setTimeout(() => { if (step === at && steps()[step]?.kind === 'prank' && bettingOpen()) go(1); }, 550);
+      return undefined;
+    }
     if (b.dataset.edit) { tray = null; step = 1; return renderFlow(); }
     if (b.dataset.open) { const kind = b.dataset.open; if (kind !== 'win' && findBet(kind, b.dataset.id) && !tray) { const ex = findBet(kind, b.dataset.id); ex.pick = b.dataset.pick; slipChanged(); } openTray(kind, b.dataset.id, b.dataset.pick); return renderFlow(); }
     if (b.dataset.add && tray) {
@@ -447,8 +460,79 @@ let lastLeader = null;
 let lastGap = {};
 let marketStake = 50;
 function ordWord(n) { return `${n}${['th', 'st', 'nd', 'rd'][(n % 100 > 10 && n % 100 < 14) || n % 10 > 3 ? 0 : n % 10]}`; }
+// ---- UH OH! one question, two huge buttons, a few seconds ----
+let liveKey = '', flash = null, seenCall = null;
+const pct = (o) => ({ all: Math.max(1, o.closesAt - o.at), left: Math.max(0, o.closesAt - net.serverNow()) });
+const callWords = (o) => (o.lean === 'lose' ? { q: 'Will he lose a place?', yes: 'LOSES IT', no: 'HANGS ON', yi: '😱', ni: '💪' } : { q: 'Will he gain a place?', yes: 'GAINS ONE', no: 'STAYS PUT', yi: '🚀', ni: '🐌' });
+function renderCall(o) {
+  const mineA = o.answers?.[me.id] || null;
+  const k = `call|${o.id}|${mineA}`;
+  if (k === liveKey) return;
+  liveKey = k;
+  if (seenCall !== o.id) { seenCall = o.id; vibrate([90, 50, 90]); audio.play('beep'); modal.innerHTML = ''; }
+  const r = runnerById(S.round, o.runnerId), W = callWords(o), t = pct(o);
+  app.innerHTML = `<div class="scr call ${mineA ? 'answered' : ''}" style="--c1:${esc(r?.colour?.primary || '#2a62e0')}"><div class="cbar"><i style="animation-duration:${t.all}ms;animation-delay:-${t.all - t.left}ms"></i></div>
+    <div class="ctop"><div class="uh outlined">UH OH!</div><div class="cw"><span class="rp">${r ? portrait(r, 92) : ''}</span><div><b>${esc(runnerShort(r))}</b><small>currently ${ordWord(o.place)}</small></div></div><div class="cq">${W.q}</div></div>
+    <button class="cb yes ${mineA === 'yes' ? 'on' : ''}" data-call="yes"><span>${W.yi}</span>${W.yes}</button>
+    <button class="cb no ${mineA === 'no' ? 'on' : ''}" data-call="no"><span>${W.ni}</span>${W.no}</button>
+    <div class="cfoot">${mineA ? 'Locked in. Look up!' : `Right answer: +${S.calls.pp}pp`}</div></div>`;
+  app.onclick = null;
+  app.querySelectorAll('[data-call]').forEach((b) => b.addEventListener('pointerdown', () => {
+    if (net.serverNow() > o.closesAt + 300) return;
+    vibrate(35); audio.play('thunk');
+    o.answers = { ...o.answers, [me.id]: b.dataset.call }; // instant feedback; the server's copy follows
+    send({ t: 'call', id: o.id, answer: b.dataset.call });
+    renderCall(o);
+  }));
+}
+function renderCallFlash(x) {
+  const k = `flash|${x.id}`;
+  if (k === liveKey) return;
+  liveKey = k;
+  const a = x.answers?.[me.id], ok = a === x.outcome, W = callWords(x), r = runnerById(S.round, x.runnerId);
+  vibrate(ok ? [30, 40, 30, 40, 120] : 260); audio.play(ok ? 'kaching' : 'boo');
+  app.innerHTML = `<div class="scr callr ${ok ? 'ok' : 'bad'}"><div class="main"><div class="big-emoji">${ok ? '🎯' : '🙈'}</div><h1 class="h">${ok ? 'CALLED IT!' : 'NOPE.'}</h1>${ok ? `<div class="net-big outlined green">+${x.won?.[me.id] || S.calls.pp}pp</div>` : ''}<p class="sub big">${esc(runnerShort(r))} ${{ 'LOSES IT': 'lost the place', 'HANGS ON': 'hung on', 'GAINS ONE': 'gained a place', 'STAYS PUT': 'stayed put' }[x.outcome === 'yes' ? W.yes : W.no]}</p></div></div>`;
+  app.onclick = null;
+}
+// ---- the ROAR: the whole phone is a button ----
+let taps = 0, tapSent = 0, tapIv = null;
+function renderRoar() {
+  if (liveKey === 'roar') return;
+  liveKey = 'roar'; taps = 0; tapSent = 0; vibrate([60, 40, 60, 40, 200]);
+  const best = (me.live?.mine || []).slice().sort((a, b) => a.place - b.place)[0];
+  const r = best && runnerById(S.round, best.runnerId);
+  app.innerHTML = `<div class="scr roar" id="roar" style="--c1:${esc(r?.colour?.primary || '#ff4d5a')}"><div class="rq outlined">COME ON${r ? ` ${esc(runnerShort(r).toUpperCase())}` : ''}!</div><div class="rbtn"><span class="rp">${r ? portrait(r, 190) : '📣'}</span><b>MASH!</b></div><div class="rn2 num" id="tapn">0</div><div class="cfoot">Loudest gets +${S.roar.pp}pp</div></div>`;
+  app.onclick = null;
+  $('#roar').addEventListener('pointerdown', (e) => {
+    e.preventDefault(); taps++; const n = $('#tapn'); if (n) n.textContent = taps;
+    const bt = app.querySelector('.rbtn'); bt.classList.remove('hit'); void bt.offsetWidth; bt.classList.add('hit');
+    if (taps % 2) vibrate(12); if (taps % 4 === 0) audio.play('tick');
+  });
+  clearInterval(tapIv);
+  tapIv = setInterval(() => { if (!S?.roar?.open || S.phase !== 'RACE') { clearInterval(tapIv); return; } if (taps > tapSent) { send({ t: 'roar', n: taps - tapSent }); tapSent = taps; } }, 220);
+}
+function renderRoarFlash() {
+  if (liveKey === 'roarend') return;
+  liveKey = 'roarend';
+  const won = S.roar.winnerId === me.id, w = S.players.find((p) => p.id === S.roar.winnerId);
+  vibrate(won ? [30, 40, 30, 40, 160] : 80);
+  app.innerHTML = `<div class="scr callr ${won ? 'ok' : 'bad'}"><div class="main"><div class="big-emoji">${won ? '📣' : '🤫'}</div><h1 class="h">${won ? 'LOUDEST ON THE SOFA!' : w ? `${esc(w.name)} was louder` : 'What a finish!'}</h1>${won ? `<div class="net-big outlined green">+${S.roar.pp}pp</div>` : ''}<p class="sub">${taps} shouts from you. Look up!</p></div></div>`;
+  app.onclick = null;
+}
 function renderRace(fresh) {
-  if (fresh) { lastLeader = null; lastGap = {}; }
+  if (fresh) { lastLeader = null; lastGap = {}; liveKey = ''; flash = null; seenCall = null; }
+  if (S.roar?.open) return renderRoar();
+  if (S.calls?.open && net.serverNow() < S.calls.open.closesAt + 200) return renderCall(S.calls.open);
+  const lastCall = S.calls?.log?.at(-1);
+  if (lastCall && lastCall.id === seenCall && lastCall.answers?.[me.id]) {
+    if (flash?.id !== lastCall.id) { flash = { id: lastCall.id, until: Date.now() + 2600 }; setTimeout(() => { if (S?.phase === 'RACE') renderRace(false); }, 2700); }
+    if (Date.now() < flash.until) return renderCallFlash(lastCall);
+  } else if (seenCall && S.calls?.open) return undefined; // window shut, answer not seen yet: hold the question on screen
+  if (S.roar && !S.roar.open && liveKey.startsWith('roar')) {
+    if (liveKey === 'roar') setTimeout(() => { if (S?.phase === 'RACE') { liveKey = ''; renderRace(false); } }, 3200);
+    return renderRoarFlash();
+  }
+  liveKey = 'race';
   const L = me.live;
   const mine = new Map();
   for (const b of me.bets || []) { const rid = betRunnerId(b); if (rid) mine.set(rid, (mine.get(rid) || 0) + b.stake); }
@@ -515,82 +599,33 @@ setInterval(() => { if (S?.phase === 'RACE' && S.market?.open) { const el2 = $('
 
 // ---------------------------------------------------------------------------------------------------
 // RESULTS: one card per screen
-// "Remember this one?" (the TV's reveal, when someone ticked "I'm Mark"): Mark sees the run privately and says if he
-// remembers it; everyone else bets on his answer (believe / doubt) for a small bonus. A few seconds, then the TV flips.
-function renderMarkPrompt(fresh) {
-  const mp = me.markPrompt;
-  const res = S.results;
-  const r = runnerById(S.round, mp.runnerId);
-  const x = (res?.reveal || []).find((v) => v.runnerId === mp.runnerId) || {};
-  const f = (res?.finishOrder || []).find((v) => v.runnerId === mp.runnerId) || {};
-  const mark = S.players.find((p) => p.id === S.settings.runnerPlayerId);
-  const left = Math.max(0, Math.ceil((mp.closesAt - net.serverNow()) / 1000));
-  const head = `<div class="mk-time"><i style="--p:${Math.min(1, left / 7)}"></i><span id="mkleft">${left}s</span></div>`;
-  let main, acts;
-  if (mp.role === 'mark') {
-    const title = x.stravaTitle && !x.genericTitle ? `“${esc(x.stravaTitle)}”` : esc(x.punchline || '');
-    main = `${head}<div class="kick">ONLY YOU CAN SEE THIS</div><h1 class="h">Remember this one?</h1>
-      <div class="mk-run"><div class="mk-date">${esc(x.dateText || '')}</div><div class="mk-title">${title}</div><div class="mk-meta"><span class="num">${esc(f.timeText || '')}</span>${x.contextLine ? `<small>${esc(x.contextLine)}</small>` : ''}</div></div>`;
-    acts = mp.answer ? `<div class="mk-done">${mp.answer === 'yes' ? '🧠 You remember it' : '🤷 Not a clue'}: watch the TV!</div>`
-      : '<button class="btn green grow mk-a" data-mk="yes">🧠 Yes, I remember</button><button class="btn white grow mk-a" data-mk="no">🤷 No idea</button>';
-  } else {
-    main = `${head}<div class="kick">DOES HE REALLY?</div><div class="rhead small"><div class="rp">${portrait(r, 72)}</div><div class="rn">${ordinalHtml(f.place || 0)}<b>${esc(runnerShort(r))}</b></div></div>
-      <h1 class="h">Will ${esc(mark?.name || 'Mark')} say he remembers this run?</h1><p class="sub">He's looking at it on his phone right now.${mp.markAnswered ? ' <b>He has answered!</b>' : ''}</p><p class="sub small">Call it right: +25pp</p>`;
-    acts = mp.answer ? `<div class="mk-done">${mp.answer === 'believe' ? '👍 You believe him' : '🤨 You doubt it'}: watch the TV!</div>`
-      : '<button class="btn green grow mk-a" data-mk="believe">👍 Believe</button><button class="btn red grow mk-a" data-mk="doubt">🤨 Doubt</button>';
-  }
-  app.innerHTML = screen(topbar(), main, acts, { cls: 'results markq' });
-  if (fresh && !mp.answer) vibrate([40, 60, 40]);
-  app.onclick = (e) => {
-    const b = e.target.closest('[data-mk]'); if (!b) return;
-    send({ t: 'markAnswer', runnerId: mp.runnerId, answer: b.dataset.mk }); vibrate(25); audio.play('pop');
-    app.querySelectorAll('[data-mk]').forEach((x) => { x.disabled = true; });
-  };
-  clearInterval(renderMarkPrompt.iv);
-  renderMarkPrompt.iv = setInterval(() => {
-    const el2 = document.getElementById('mkleft');
-    if (!el2 || !me?.markPrompt) { clearInterval(renderMarkPrompt.iv); return; }
-    const l = Math.max(0, Math.ceil((me.markPrompt.closesAt - net.serverNow()) / 1000));
-    el2.textContent = `${l}s`; el2.previousElementSibling?.style.setProperty('--p', String(Math.min(1, l / 7)));
-  }, 250);
-}
 function renderResults(fresh) {
-  if (me.markPrompt) return renderMarkPrompt(fresh);
   const res = S.results;
   const skip = '<button class="btn blue grow" id="nextbtn">Skip ahead on the TV ▶</button>';
-  if (!res || S.resultsStage < 2) {
-    app.innerHTML = screen(topbar(), '<div class="big-emoji">📺</div><h1 class="h">Eyes on the TV!</h1><p class="sub">The result and the big reveal are on the telly. Your payout lands here after that.</p>', skip, { cls: 'results' });
+  void fresh;
+  if (!res || !paid()) {
+    app.innerHTML = screen(topbar(), '<div class="big-emoji">📺</div><h1 class="h">Eyes on the TV!</h1><p class="sub">The official result is coming in. Your money lands here next.</p>', skip, { cls: 'results' });
     return wireResults();
   }
-  let cards;
-  if (S.resultsStage < 3) { // the small print, one runner per card (no money yet: that's the TV's moment)
-    const rv = new Map((res.reveal || []).map((x) => [x.runnerId, x]));
-    cards = res.finishOrder.map((f) => {
-      const r = runnerById(S.round, f.runnerId); const x = rv.get(f.runnerId) || {};
-      return `<div class="kick">WHO WERE THEY REALLY?</div><div class="rhead small"><div class="rp">${portrait(r, 72)}</div><div class="rn">${ordinalHtml(f.place)}<b>${esc(runnerShort(r))}</b></div></div>
-        <div class="bigline">${esc(x.dateText || '')}</div><div class="num tbig">${esc(f.timeText || '')}</div>
-        ${x.punchline ? `<p class="sub">${esc(x.punchline)}</p>` : ''}${(x.funFacts || [])[0] ? `<p class="sub small">${esc(x.funFacts[0])}</p>` : ''}`;
-    });
-  } else {
     const pay = res.payouts?.[me.id] || { net: 0, score: me.score, bets: [] };
     const drinks = S.settings.drinkingMode && Array.isArray(res.drinks) ? res.drinks.filter((d) => d.playerId === me.id || !d.playerId).map((d) => `🍺 ${esc(d.text)}`).join('<br>') : '';
     const lines = (pay.bets || []).slice(0, 6).map((b) => { const o = betOutcome(b); return `<div class="rv-line ${o.kind}"><span>${esc(betLabel(S.round, b))}</span><b>${o.text}</b></div>`; }).join('');
+    const extras = (pay.extras || []).map((x) => `<div class="rv-line won"><span>${x.kind === 'roar' ? '📣' : '😱'} ${esc(x.label)}</span><b>${signedMoney(x.amount)}</b></div>`).join('');
     const awards = (res.awards || []).filter((a) => a.playerId === me.id);
     const score = Number.isFinite(pay.score) ? pay.score : me.score;
-    cards = [
-      `<div class="big-emoji">${pay.net > 0 ? '🤑' : pay.net < 0 ? '😭' : '😐'}</div><div class="kick">THIS ROUND</div><div class="net-big outlined ${pay.net > 0 ? 'green' : pay.net < 0 ? 'red' : 'white'}">${signedMoney(pay.net)}</div><p class="sub big">Score ${scoreText(score)}</p>${pay.bonus ? `<p class="sub">🧠 incl. memory bonus ${signedMoney(pay.bonus)}</p>` : ''}${drinks ? `<p class="drink">${drinks}</p>` : ''}`,
-      `<div class="kick">YOUR BETS</div><div class="review">${lines || '<p class="sub">No bets this round.</p>'}</div>`,
+    const cards = [
+      `<div class="big-emoji">${pay.net > 0 ? '🤑' : pay.net < 0 ? '😭' : '😐'}</div><div class="kick">THIS ROUND</div><div class="net-big outlined ${pay.net > 0 ? 'green' : pay.net < 0 ? 'red' : 'white'}">${signedMoney(pay.net)}</div><p class="sub big">Score ${scoreText(score)}</p>${pay.bonus ? `<p class="sub">including ${signedMoney(pay.bonus)} for shouting at the telly</p>` : ''}${drinks ? `<p class="drink">${drinks}</p>` : ''}`,
+      `<div class="kick">YOUR BETS</div><div class="review">${lines + extras || '<p class="sub">No bets this round.</p>'}</div>`,
       ...awards.map((a) => `<div class="big-emoji">🏆</div><h1 class="h">${esc(a.title)}</h1><p class="sub">${esc(a.text || '')}</p>`),
     ];
-  }
   resCard = Math.max(0, Math.min(resCard, cards.length - 1));
   const lastCard = resCard === cards.length - 1;
   const dots = `<div class="pdots">${cards.map((_, i) => `<i class="${i === resCard ? 'on' : ''}"></i>`).join('')}</div>`;
-  const acts = S.resultsStage >= 3
-    ? (lastCard ? `${resCard ? '<button class="btn white nav" data-rc="-1">‹</button>' : ''}${readyBtn(me.ready ? '✓ READY' : 'NEXT ROUND ▶')}` : `${resCard ? '<button class="btn white nav" data-rc="-1">‹</button>' : ''}<button class="btn blue grow" data-rc="1">Next ›</button>`)
-    : `${resCard ? '<button class="btn white nav" data-rc="-1">‹</button>' : ''}${lastCard ? skip : '<button class="btn white grow" data-rc="1">Next ›</button>'}`;
+  const lastStage = S.resultsStage >= (S.resultStages?.length || 1) - 1;
+  const back = resCard ? '<button class="btn white nav" data-rc="-1">‹</button>' : '';
+  const acts = back + (lastCard ? (lastStage ? readyBtn(me.ready ? '✓ READY' : 'NEXT ROUND ▶') : skip) : '<button class="btn blue grow" data-rc="1">Next ›</button>');
   app.innerHTML = screen(topbar(), cards[resCard], acts, { dots, cls: 'results' });
-  if (S.resultsStage >= 3 && resCard === 0 && !renderResults.celebrated?.[S.round.roundId]) {
+  if (resCard === 0 && !renderResults.celebrated?.[S.round.roundId]) {
     (renderResults.celebrated ||= {})[S.round.roundId] = true;
     const net2 = res.payouts?.[me.id]?.net || 0;
     if (net2 > 0) { confetti(document.body, { count: 80 }); vibrate([30, 40, 30, 40, 120]); } else if (net2 < 0) vibrate(300);

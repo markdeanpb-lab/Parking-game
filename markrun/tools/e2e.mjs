@@ -23,7 +23,6 @@ fs.mkdirSync(OUT, { recursive: true });
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'markrun-e2e-'));
 const RESTART_AFTER = Number(arg('restart-after', 0));
-const REVEAL_SPEED = Number(arg('reveal-speed', 0)); // e.g. --reveal-speed=1: replay round 1's reveal at that TV speed for screenshots
 // the restart test needs a fixed port across restarts: pick a currently free one (unless --port is given)
 async function freePort() { const net = await import('node:net'); return new Promise((res) => { const sv = net.createServer(); sv.listen(0, '127.0.0.1', () => { const p = sv.address().port; sv.close(() => res(p)); }); }); }
 const FIXED_PORT = arg('port', RESTART_AFTER ? await freePort() : 0);
@@ -88,7 +87,24 @@ const shot = async (page, name) => { if (/phone/i.test(name)) await fitCheck(pag
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 let ok = false;
-let inplayPlaced = 0;
+let inplayPlaced = 0, pranked = 0;
+// the phones' live moments (UH OH calls, the final-straight roar): answered in the background through every race
+const live = { calls: 0, roars: 0, stop: false, shots: new Set() };
+async function livePlayer(page, name, answer) {
+  while (!live.stop) {
+    try {
+      if (await page.$('.scr.call:not(.answered) [data-call]')) {
+        if (!live.shots.has(name)) { live.shots.add(name); await shot(page, `18b-${name}-call`); }
+        await page.tap(`[data-call="${answer()}"]`, { timeout: 1500 }); live.calls++;
+      } else if (await page.$('#roar')) {
+        const n = name === 'phoneA' ? 12 : 6;
+        for (let i = 0; i < n; i++) await page.tap('#roar', { timeout: 800, position: { x: 150, y: 300 } });
+        if (!live.shots.has(`${name}r`)) { live.shots.add(`${name}r`); live.roars++; await shot(page, `18c-${name}-roar`); }
+      }
+    } catch { /* the moment passed */ }
+    await sleep(120);
+  }
+}
 try {
   const tv = await ctx({ viewport: { width: 1920, height: 1080 } }, 'tv');
   const phoneOpts = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
@@ -180,6 +196,8 @@ try {
   await pa.waitForSelector('.flow');
   await shot(pa, '07-phoneA-round-card');
 
+  let flip = false;
+  livePlayer(pa, 'phoneA', () => ((flip = !flip) ? 'yes' : 'no')); livePlayer(pb, 'phoneB', () => 'yes');
   for (let round = 1; round <= ROUNDS; round++) {
     const hb = await waitPhase('BETTING', 120000);
     if (SOURCE !== 'fixture' && hb.source !== 'game') throw new Error(`round ${round} did not come from the real game module (source=${hb.source})`);
@@ -203,13 +221,14 @@ try {
         if (round === 1) await shot(pa, '10b-phoneA-h2h');
       }
     }
-    // the side bet is the last small dot (before Review), if offered
-    const dots = await pa.$$('.strip .sdots i');
-    if (dots.length) {
-      await dots[dots.length - 1].click();
+    // the remaining small dots: the funfair side bet (if offered), then dressing the rival's runner
+    const nDots = await pa.$$eval('.strip .sdots i', (x) => x.length);
+    for (let d = 1; d < nDots; d++) {
+      await pa.locator('.strip .sdots i').nth(d).click();
       if (await pa.$('.side.yn.yes')) { await pa.click('.side.yn.yes'); await pa.click('[data-tray="ok"]'); if (round === 1) { console.log('  prop bet placed'); await shot(pa, '10c-phoneA-sidebet'); } }
+      if (await pa.$('.prank')) { if (round === 1) await shot(pa, '10d-phoneA-prank'); await pa.locator('.prank').nth(1).click(); pranked++; await sleep(700); }
     }
-    await pa.click('.rvbtn');
+    if (await pa.$('.rvbtn')) await pa.click('.rvbtn');
     await pa.waitForSelector('#holdlock');
     if (round === 1) await shot(pa, '11-phoneA-review');
     // mid-betting reconnect: reload phone A, slip must survive
@@ -250,7 +269,7 @@ try {
     await sleep(Math.max(400, 3000 / SPEED));
     if (round === 1) { await shot(tv, '15-tv-reveal'); await shot(pb, '16-phoneB-revealed'); }
     await waitPhase('RACE', 60000);
-    await pa.waitForSelector('.reacts');
+    await pa.waitForSelector('.reacts, .scr.call, .scr.callr');
     // HALFWAY MARKET: both phones get the sheet; A bets on the leader, B on the 2nd
     {
       const t0 = Date.now();
@@ -288,7 +307,7 @@ try {
     }
     const atRes = await waitPhase(['RESULTS', 'SCOREBOARD'], 400000);
     if (atRes.phase !== 'RESULTS') console.log('  (results already over by the time screenshots finished — slow headless GPU)');
-    const stages = ['order', 'reveal', 'clues', 'payouts', 'awards'];
+    const stages = ['order', 'payouts', 'reveal'];
     for (let i = 0; i < stages.length; i++) {
       const t0 = Date.now();
       // wait until the TV reports it's on stage i (or the phase moved on)
@@ -300,34 +319,6 @@ try {
         await sleep(150);
       }
       if ((await health()).phase !== 'RESULTS') break;
-      if (stages[i] === 'reveal' && round === 1 && REVEAL_SPEED) { // watch the reveal at (near) real speed: every card + the verdicts
-        await tv.goto(`${BASE}/tv?autostart&speed=${REVEAL_SPEED}&race=${RACE}&mute&nopremium`);
-        for (let c = 0; c < 5; c++) {
-          const asked = await pa.waitForSelector('.markq [data-mk]', { timeout: 15000 }).then(() => true).catch(() => false);
-          if (!asked) break;
-          await pb.waitForSelector('.markq [data-mk]', { timeout: 3000 }).catch(() => {});
-          if (c === 0) { await sleep(300); await Promise.all([shot(tv, '20e-tv-reveal-asking'), shot(pa, '20b-phoneA-remember'), shot(pb, '20c-phoneB-doeshe')]); }
-          await pa.click(`.markq [data-mk="${c % 2 ? 'no' : 'yes'}"]`, { timeout: 3000 }).catch(() => {});
-          await sleep(200);
-          if (c === 0) await shot(pb, '20f-phoneB-doeshe-markanswered');
-          await pb.click(`.markq [data-mk="${c === 2 ? 'doubt' : 'believe'}"]`, { timeout: 3000 }).catch(() => {});
-          const seen = await tv.waitForSelector('.rvc.flip .mk-verdict', { timeout: 10000 }).then(() => true).catch(() => false);
-          await sleep(900);
-          await shot(tv, `20g-tv-reveal-card-${c + 1}${seen ? '' : '-noverdict'}`);
-          await tv.waitForFunction(() => !document.querySelector('.rvc.flip'), null, { timeout: 15000 }).catch(() => {});
-        }
-        await sleep(2500);
-        await shot(tv, '20h-tv-reveal-winner-punch');
-        console.log(`  memory moment (real speed): scores now ${JSON.stringify((await health()).scores)}`);
-      } else if (stages[i] === 'reveal') { // "Remember this one?": phone A is Mark, phone B believes or doubts
-        const asked = await pa.waitForSelector('.markq [data-mk]', { timeout: 8000 }).then(() => true).catch(() => false);
-        if (!asked) throw new Error('Mark was never asked "Remember this one?"');
-        await fitCheck(pa, 'phoneA-remember'); await fitCheck(pb, 'phoneB-doeshe');
-        await pa.click('.markq [data-mk="yes"]', { timeout: 3000 }).catch(() => {});
-        await pb.click('.markq [data-mk="believe"]', { timeout: 3000 }).catch(() => {});
-        const bonus = await health();
-        console.log(`  memory moment: scores now ${JSON.stringify(bonus.scores)}`);
-      }
       if (round === 1 && stages[i] === 'payouts') {
         await pa.waitForSelector('.net-big', { timeout: 10000 });
         await Promise.all([shot(pa, '21-phoneA-payout'), shot(pb, '22-phoneB-payout')]);
@@ -366,6 +357,10 @@ try {
   await shot(tv, '25b-tv-finale-reel');
   await shot(pa, '26-phoneA-finale');
 
+  if (!live.calls) throw new Error('no UH OH call reached a phone all game');
+  if (!live.roars) throw new Error('the final-straight roar never reached a phone');
+  if (!pranked) throw new Error('no prank step on the phone');
+  console.log(`  live moments: ${live.calls} calls answered, ${live.roars} phones roared, ${pranked} pranks`);
   // restart-resume: host restarts during FINALE, TV/phones reconnect
   if (!inplayPlaced) console.log('  NOTE: no halfway market this game (it is skipped when 2nd is >20 s behind at halfway)');
   ok = true;
@@ -375,6 +370,7 @@ try {
   console.error('page errors so far:', errors.slice(0, 10).join('\n'));
   console.error('--- server output ---\n' + srvOut.slice(-4000));
 } finally {
+  live.stop = true;
   await browser.close();
   stopping = true;
   srv.kill('SIGTERM');

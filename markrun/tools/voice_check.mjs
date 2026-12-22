@@ -54,7 +54,6 @@ if (MISSING || status.status !== 'ready') {
   rs.personaliseCommentary(round, { p1: [{ type: 'win', runnerId: rid0, stake: 300 }], p2: [{ type: 'win', runnerId: rid1, stake: 200 }] }, players);
   const plan = round.racePlan;
   const raw = [...(plan.commentary || []).map((l) => ({ text: l.text, speaker: l.speaker, atMs: Math.round((l.broadcastS || 0) * 1000), priority: l.priority || 2 })),
-    ...(plan.cutscenes || []).flatMap((c) => (c.lines || []).map((l) => ({ text: l.text, speaker: l.speaker, atMs: Math.round((c.atBroadcastS || 0) * 1000), priority: 3 })))]
     .map((l) => ({ ...l, speaker: l.speaker === 'pam' ? 'pam' : 'jeff' }));
   const lines = await page.evaluate(({ lead, ls }) => {
     window.__markrun.voice.prefetch('race:check', ls, { startAt: Date.now() + lead * 1000 });

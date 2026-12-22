@@ -6,11 +6,11 @@ import { Emitter as EventEmitter, randHex } from './emitter.mjs';
 import { validateBets, budgetOf, DEFAULT_BUDGET } from './bets.mjs';
 import { broadcastToRace, distanceAt, timeAtDistance } from '../game/raceplan.mjs';
 import { provisionalNet } from '../game/provisional.mjs';
+import { CALL_PP, ROAR_PP, PRANKS, isPrank, prankHand, rivalOf, dressRunners } from '../game/livefun.mjs';
 
 export const PHASES = ['LOBBY', 'INTRO', 'BETTING', 'RACE', 'RESULTS', 'SCOREBOARD', 'FINALE'];
-export const RESULT_STAGES = ['order', 'reveal', 'clues', 'payouts', 'awards'];
+export const RESULT_STAGES = ['order', 'payouts', 'reveal']; // the result, the money, then who they really were
 export const MAX_PLAYERS = 4;
-export const MARK_BONUS = 25; // "Does he really?": a correct believe/doubt
 export const REACTIONS = ['😱', '😂', '🔥'];
 export const AVATAR_EMOJI = ['🦊', '🐸', '🦉', '🐙', '🦄', '🐯', '🐼', '🦖', '🐧', '🐝', '🦩', '🐶'];
 export const AVATAR_COLOURS = ['#ff4d5a', '#ffb000', '#2ec27e', '#2f8cff', '#9b5cff', '#ff6fb5', '#13c4c4', '#ff7a1a'];
@@ -36,7 +36,8 @@ const ENV = (typeof process !== 'undefined' && process.env) || {};
 const T = { // default timeouts (ms) - safety nets; the TV normally drives these phases
   INTRO: 180_000, REVEAL_BASE: 8_000, REVEAL_PER_BET: 4_000, RACE_EXTRA: 60_000, STAGE: 45_000,
   MARKET: Number(ENV.MARKRUN_MARKET_MS) || 15_000,
-  MARK_ASK: Number(ENV.MARKRUN_MARK_ASK_MS) || 7_000, // "Remember this one?" window per reveal card
+  CALL_MAX: 14_000, CALL_MIN: 2_500, // UH OH call window: normally set by the hijink itself
+  ROAR_MAX: 45_000,
   STALL: Number(ENV.MARKRUN_STALL_MS) || 45_000,     // TV made no progress for this long -> force on
   NO_TV: Number(ENV.MARKRUN_NO_TV_MS) || 60_000,     // no TV connected at all for this long -> force on
   SCOREBOARD_ALL_READY: 12_000, SCOREBOARD_READY_NOW: 3_500,
@@ -134,7 +135,8 @@ export class Game extends EventEmitter {
     this.busy = false;
     this.rearm(true);
     if (this.s.market?.open) { this.s.market.closesAt = Math.max(this.s.market.closesAt, this.now() + 3000); this.armMarket(); }
-    if (this.s.markMoment?.open) this.s.markMoment.open = null; // a restart drops a half-asked question (the TV asks again)
+    if (this.s.calls?.open) this.s.calls.open = null; // a restart drops a half-asked call
+    if (this.s.roar) this.s.roar.open = false;
   }
 
   // ---- helpers ------------------------------------------------------------------------------------
@@ -176,7 +178,7 @@ export class Game extends EventEmitter {
     this.timer = setTimeout(() => this.run(() => this.onTimeout(tag)), Math.max(0, wait));
     this.timer.unref?.();
   }
-  dispose() { clearTimeout(this.timer); clearTimeout(this.marketTimer); clearTimeout(this.markTimer); this.removeAllListeners(); }
+  dispose() { clearTimeout(this.timer); clearTimeout(this.marketTimer); clearTimeout(this.callTimer); clearTimeout(this.roarTimer); this.removeAllListeners(); }
 
   async onTimeout(tag) {
     const now = `${this.s.phase}:${this.s.resultsStage}:${this.s.revealed}:${this.s.roundNumber}`;
@@ -304,7 +306,8 @@ export class Game extends EventEmitter {
       this.s.results = null;
       this.s.resultsStage = 0;
       this.s.carryReady = false;
-      this.s.market = null; this.s.marketUsed = false; this.s.live = null; this.s.revealSeq = null; this.s.markMoment = null;
+      this.s.market = null; this.s.marketUsed = false; this.s.live = null; this.s.revealSeq = null;
+      this.s.calls = { open: null, log: [] }; this.s.roar = null; this.s.bonus = {}; this.s.pranks = {}; this.s.costumes = {};
       this.clearReady();
       this.progress = { key: null, value: -1 };
       this.setDeadline(this.tvCount ? T.STALL : T.NO_TV);
@@ -376,6 +379,7 @@ export class Game extends EventEmitter {
   }
   reveal() {
     this.s.revealed = true;
+    try { this.s.costumes = dressRunners(this.s.round.public.roundId, this.s.players, this.s.bets, this.s.pranks || {}); } catch (e) { this.s.costumes = {}; console.warn('[markrun] pranks failed:', e.message); }
     this.personalise();
     this.s.betLines = [];
     const players = this.s.players.map((p) => ({ id: p.id, name: p.name }));
@@ -405,6 +409,8 @@ export class Game extends EventEmitter {
       const merged = Array.isArray(pc) ? pc : Array.isArray(pc?.commentary) ? pc.commentary : null;
       if (merged && r.racePlan) r.racePlan.commentary = merged;
     } catch (e) { console.warn('[markrun] personaliseCommentary failed:', e.message); }
+    // live hijinks, their UH OH questions and the eased clock (falls back to the plain race)
+    try { this.rounds.planLiveFun?.(r, Object.fromEntries(this.s.players.map((p) => [p.id, this.s.bets[p.id] || []])), this.s.players.map((p) => ({ id: p.id, name: p.name }))); } catch (e) { console.warn('[markrun] planLiveFun failed:', e.message); }
   }
   async toRace() {
     const r = this.s.round;
@@ -440,7 +446,10 @@ export class Game extends EventEmitter {
     // bank the round's net into the cumulative score (the server owns the score: score = previous + net)
     for (const p of this.s.players) {
       const pay = res?.payouts?.[p.id];
-      const net = Number.isFinite(Number(pay?.net)) ? Math.round(Number(pay.net)) : 0;
+      const extras = this.bonusRows(p.id);
+      const bonus = extras.reduce((a, x) => a + x.amount, 0);
+      const net = (Number.isFinite(Number(pay?.net)) ? Math.round(Number(pay.net)) : 0) + bonus;
+      if (pay && bonus) { pay.bonus = bonus; pay.extras = extras; }
       p.score = (p.score || 0) + net;
       if (pay) { pay.net = net; pay.score = p.score; delete pay.bankroll; }
     }
@@ -465,7 +474,6 @@ export class Game extends EventEmitter {
   }
   nextStage(from) {
     if (this.s.phase !== 'RESULTS' || (from != null && from !== this.s.resultsStage)) return;
-    if (this.s.markMoment?.open) this.closeMarkAsk(false);
     if (this.s.resultsStage >= RESULT_STAGES.length - 1) return this.toScoreboard();
     this.s.resultsStage++;
     this.setDeadline(T.STAGE);
@@ -578,70 +586,104 @@ export class Game extends EventEmitter {
       this.changed();
     });
   }
-  // ---- "Remember this one?" (results reveal; only when someone ticked "I'm Mark") --------------------------
-  // Before each reveal card flips the TV asks (markAsk). Mark's phone shows that run's details privately and asks
-  // "Remember this one?" (yes/no); everyone else answers "Does he really?" (believe/doubt). The window closes when
-  // everyone has answered or after T.MARK_ASK; a correct believe/doubt (matching Mark's answer) scores MARK_BONUS,
-  // banked straight into the score and shown as pay.bonus in the payouts.
-  markPlayer() { return null; } // memory moment removed (user feedback 2026-11-20); runnerPlayerId still drives the extra hot tip
-  markAsk(roundId, runnerId, index = 0) {
+  // ---- UH OH! calls: at each hijink's warning every phone gets one question ("does he lose the place?"). The TV opens it
+  // when the warning appears and resolves it when the answer has been SEEN; the outcome comes from the plan, never the TV.
+  bonusScale() { return Number(this.s.round?.public?.payoutMultiplier) >= 2 ? 2 : 1; }
+  addBonus(pid, kind, amount) { const b = (this.s.bonus ||= {})[pid] ||= { calls: 0, roar: 0 }; b[kind] = (b[kind] || 0) + amount; }
+  bonusTotal(pid) { const b = this.s.bonus?.[pid]; return b ? (b.calls || 0) + (b.roar || 0) : 0; }
+  bonusRows(pid) {
+    const b = this.s.bonus?.[pid]; if (!b) return [];
+    const mine = (this.s.calls?.log || []).filter((x) => x.answers[pid]);
+    const right = mine.filter((x) => x.answers[pid] === x.outcome).length;
+    return [...(b.calls ? [{ kind: 'calls', label: 'Uh oh! calls', detail: `${right} right out of ${mine.length}`, amount: b.calls }] : []),
+      ...(b.roar ? [{ kind: 'roar', label: 'Loudest on the sofa', detail: 'the final straight', amount: b.roar }] : [])];
+  }
+  callOpen(roundId, id, ms) {
     return this.run(() => {
-      const mark = this.markPlayer();
-      if (!mark || this.s.phase !== 'RESULTS' || RESULT_STAGES[this.s.resultsStage] !== 'reveal') return;
+      if (this.s.phase !== 'RACE' || (roundId && roundId !== this.s.round?.public?.roundId)) return;
+      const h = this.s.round.racePlan?.hijinks?.find((x) => x.id === id);
+      const c = this.s.calls ||= { open: null, log: [] };
+      if (!h?.call || c.open?.id === id || c.log.some((x) => x.id === id)) return;
+      if (c.open) this.settleCall(c.open.id);
+      const win = Math.max(T.CALL_MIN, Math.min(T.CALL_MAX, Number(ms) || 6000));
+      c.open = { id, runnerId: h.who, lean: h.lean, kind: h.kind, place: h.call.from, at: this.now(), closesAt: this.now() + win, answers: {} };
+      clearTimeout(this.callTimer); // the TV resolves it; this is only for a TV that vanished
+      this.callTimer = setTimeout(() => this.run(() => { this.settleCall(id); this.changed(); }), win + 15_000);
+      this.callTimer.unref?.();
+      this.changed();
+    });
+  }
+  callAnswer(playerId, id, answer) {
+    return this.run(() => {
+      const o = this.s.calls?.open;
+      if (!o || o.id !== id || !this.player(playerId) || !['yes', 'no'].includes(answer)) return;
+      if (this.now() > o.closesAt + 400) return; // too late (a little grace for the network)
+      o.answers[playerId] = answer; // you may change your mind until it closes
+      this.changed();
+    });
+  }
+  callResolve(roundId, id) {
+    return this.run(() => {
       if (roundId && roundId !== this.s.round?.public?.roundId) return;
-      if (!this.s.results?.reveal?.some((x) => x.runnerId === runnerId)) return;
-      const mm = this.s.markMoment ||= { roundId: this.s.round.public.roundId, markId: mark, open: null, log: [] };
-      if (mm.log.some((x) => x.runnerId === runnerId) || mm.open?.runnerId === runnerId) return;
-      if (mm.open) this.closeMarkAsk(false);
-      mm.open = { runnerId, index: Number(index) || 0, closesAt: this.now() + T.MARK_ASK, answers: {} };
-      clearTimeout(this.markTimer);
-      this.markTimer = setTimeout(() => this.run(() => this.closeMarkAsk(true)), T.MARK_ASK);
-      this.markTimer.unref?.();
-      this.setDeadline(T.STAGE); // the reveal stage legitimately takes longer with the questions
-      this.changed();
+      const o = this.s.calls?.open;
+      if (!o || o.id !== id || this.now() < o.closesAt - 250) return; // never before the window has closed
+      this.settleCall(id); this.changed();
     });
   }
-  markAnswer(playerId, runnerId, answer) {
+  settleCall(id) {
+    const c = this.s.calls, o = c?.open;
+    if (!o || o.id !== id) return;
+    clearTimeout(this.callTimer);
+    c.open = null;
+    const h = this.s.round?.racePlan?.hijinks?.find((x) => x.id === id);
+    if (!h?.call) return;
+    const pp = CALL_PP * this.bonusScale();
+    const won = Object.fromEntries(Object.entries(o.answers).filter(([, a]) => a === h.call.outcome).map(([pid]) => [pid, pp]));
+    for (const pid of Object.keys(won)) this.addBonus(pid, 'calls', pp);
+    c.log.push({ id, runnerId: o.runnerId, lean: o.lean, kind: o.kind, outcome: h.call.outcome, answers: o.answers, won });
+  }
+  // ---- the ROAR: phones become a cheer button for the final straight; the louder sofa end gets a small bonus ----
+  roarOpen(roundId) {
     return this.run(() => {
-      const mm = this.s.markMoment;
-      const o = mm?.open;
-      if (!o || o.runnerId !== runnerId || !this.player(playerId) || o.answers[playerId]) return;
-      const ok = playerId === mm.markId ? ['yes', 'no'] : ['believe', 'doubt'];
-      if (!ok.includes(answer)) return;
-      o.answers[playerId] = answer;
-      if (this.s.players.every((p) => o.answers[p.id] || !this.isConnected(p.id))) this.closeMarkAsk(false);
+      if (this.s.phase !== 'RACE' || this.s.roar || (roundId && roundId !== this.s.round?.public?.roundId)) return;
+      this.s.roar = { open: true, taps: Object.fromEntries(this.s.players.map((p) => [p.id, 0])), winnerId: null };
+      this.roarAt = {};
+      clearTimeout(this.roarTimer);
+      this.roarTimer = setTimeout(() => this.run(() => this.finishRoar()), T.ROAR_MAX); this.roarTimer.unref?.();
       this.changed();
     });
   }
-  closeMarkAsk(emit = true) {
-    clearTimeout(this.markTimer);
-    const mm = this.s.markMoment;
-    const o = mm?.open;
-    if (!o) return;
-    mm.open = null;
-    const mark = o.answers[mm.markId] || null;
-    const entry = { runnerId: o.runnerId, mark, guesses: {}, bonus: {} };
-    for (const p of this.s.players) {
-      if (p.id === mm.markId) continue;
-      const g = o.answers[p.id];
-      if (!g) continue;
-      entry.guesses[p.id] = g;
-      if (mark && ((g === 'believe') === (mark === 'yes'))) entry.bonus[p.id] = MARK_BONUS;
-    }
-    mm.log.push(entry);
-    for (const [pid, b] of Object.entries(entry.bonus)) this.bankBonus(pid, b);
-    if (emit) this.changed();
+  roar(playerId, n) { // called often: no state broadcast, just the running totals to the TV
+    const r = this.s.roar;
+    if (!r?.open || !(playerId in r.taps)) return;
+    const now = this.now(), last = this.roarAt[playerId] ?? now - 400;
+    const cap = Math.ceil(Math.min(1500, now - last) / 1000 * 14) + 1; // nobody taps faster than ~14 a second
+    const add = Math.max(0, Math.min(cap, Math.floor(Number(n)) || 0));
+    if (!add) return;
+    this.roarAt[playerId] = now;
+    r.taps[playerId] += add;
+    this.emit('roar', { ...r.taps });
   }
-  bankBonus(pid, amount) { // into the score, this round's net, the payout (pay.bonus) and the history row
-    const p = this.player(pid);
-    if (!p || !amount) return;
-    p.score = (p.score || 0) + amount;
-    const pay = this.s.results?.payouts?.[pid];
-    if (pay) { pay.bonus = (pay.bonus || 0) + amount; pay.net = (pay.net || 0) + amount; pay.score = p.score; }
-    const h = this.s.history.at(-1);
-    if (h && h.round === this.s.roundNumber) { h.scores = this.scores(); h.nets[pid] = (h.nets[pid] || 0) + amount; }
-    const lg = (this.s.roundLog || []).at(-1);
-    if (lg && lg.number === this.s.roundNumber) lg.scores = this.scores();
+  roarClose(roundId) {
+    return this.run(() => { if (!roundId || roundId === this.s.round?.public?.roundId) this.finishRoar(); });
+  }
+  finishRoar() {
+    const r = this.s.roar;
+    if (!r?.open) return;
+    clearTimeout(this.roarTimer);
+    r.open = false;
+    const rank = Object.entries(r.taps).sort((a, b) => b[1] - a[1]);
+    if (rank.length > 1 && rank[0][1] >= 5 && rank[0][1] > rank[1][1]) { r.winnerId = rank[0][0]; r.pp = ROAR_PP * this.bonusScale(); this.addBonus(r.winnerId, 'roar', r.pp); }
+    this.changed();
+  }
+  // ---- pranks: dress your rival's runner (cosmetic; shown once the bets are revealed) ----
+  setPrank(playerId, kind) {
+    return this.run(() => {
+      if (!['INTRO', 'BETTING'].includes(this.s.phase) || this.s.revealed || !this.player(playerId) || !isPrank(kind)) return;
+      if (!prankHand(this.s.round.public.roundId, playerId).some((p) => p.id === kind)) return;
+      (this.s.pranks ||= {})[playerId] = kind;
+      this.changed();
+    });
   }
 
   // ---- progress heartbeats: safety timers only fire if the TV stops making progress ----
@@ -769,8 +811,9 @@ export class Game extends EventEmitter {
       revealSeq: s.revealed && s.phase === 'BETTING' ? s.revealSeq : null,
       market: s.phase === 'RACE' && s.market ? { open: s.market.open, atM: s.market.atM, standings: s.market.standings, odds: s.market.odds, closesAt: s.market.closesAt, durationS: s.market.durationS } : null,
       superlatives: s.phase === 'FINALE' ? (s.superlatives || []) : [],
-      markMoment: s.phase === 'RESULTS' && s.markMoment ? { markId: s.markMoment.markId, log: s.markMoment.log,
-        open: s.markMoment.open ? { runnerId: s.markMoment.open.runnerId, index: s.markMoment.open.index, closesAt: s.markMoment.open.closesAt, answered: Object.keys(s.markMoment.open.answers) } : null } : null,
+      calls: s.phase === 'RACE' && s.calls ? { open: s.calls.open ? { ...s.calls.open } : null, log: s.calls.log, pp: CALL_PP * this.bonusScale() } : null,
+      roar: s.phase === 'RACE' && s.roar ? { open: s.roar.open, winnerId: s.roar.winnerId, pp: s.roar.pp || ROAR_PP * this.bonusScale(), ...(s.roar.open ? {} : { taps: s.roar.taps }) } : null,
+      costumes: s.revealed || ['RACE', 'RESULTS', 'SCOREBOARD'].includes(s.phase) ? (s.costumes || {}) : {},
       results: showResults ? s.results : null,
       clues: showResults ? this.allClues() : null, // after the race every clue (incl. private ones) can be reviewed
       resultsStage: s.phase === 'RESULTS' ? s.resultsStage : RESULT_STAGES.length,
@@ -790,6 +833,7 @@ export class Game extends EventEmitter {
       v.raceStartedAt = this.s.raceStartedAt;
       v.resumeB = this.s.phase === 'RACE' && this.s.live ? this.s.live.b : 0;
     }
+    if (this.s.phase === 'RACE') v.bonus = Object.fromEntries(this.s.players.map((p) => [p.id, this.bonusTotal(p.id)]));
     v.backedBy = this.s.revealed || ['RACE', 'RESULTS'].includes(this.s.phase) ? this.backedBy() : {};
     v.marketAvailable = this.s.phase === 'RACE' && this.marketAvailable() && !this.s.marketUsed;
     v.introExtras = this.s.phase === 'INTRO' ? (this.s.introExtras || null) : null;
@@ -805,7 +849,10 @@ export class Game extends EventEmitter {
     if (!s.settings.premiumVoices || s.phase !== 'BETTING' || !s.round?.racePlan) return null;
     const plan = s.round.racePlan;
     const lines = (plan.commentary || []).filter((l) => l?.text).map((l) => ({ text: l.text, speaker: l.speaker === 'pam' ? 'pam' : 'jeff', b: Math.round((l.broadcastS || 0) * 10) / 10, priority: l.priority || 2 }));
-    for (const c of plan.cutscenes || []) for (const l of c.lines || []) if (l?.text) lines.push({ text: l.text, speaker: l.speaker === 'pam' ? 'pam' : 'jeff', b: Math.round((c.atBroadcastS || 0) * 10) / 10, priority: 3 });
+    for (const h of plan.hijinks || []) {
+      const at = h.atBroadcastS || 0, bt = h.beatBroadcastS || at;
+      for (const [l, b] of [[h.warnLine, h.telegraphAtBroadcastS ?? at], [h.line, at], [h.after, bt + 0.9], [h.retort, bt + 3]]) if (l?.text) lines.push({ text: l.text, speaker: l.speaker === 'pam' ? 'pam' : 'jeff', b: Math.round(b * 10) / 10, priority: 3 });
+    }
     return { roundId: s.round.public.roundId, personalised: !!s.round.personalised, lines };
   }
 
@@ -824,13 +871,16 @@ export class Game extends EventEmitter {
       bets: this.s.locked[p.id] ? (this.s.bets[p.id] || []) : (this.s.drafts[p.id] || []),
       budget, stakeCap: budget,
     };
-    const mo = this.s.phase === 'RESULTS' ? this.s.markMoment?.open : null;
-    if (mo) v.me.markPrompt = { runnerId: mo.runnerId, index: mo.index, closesAt: mo.closesAt, role: p.id === this.s.markMoment.markId ? 'mark' : 'guess', answer: mo.answers[p.id] || null, markAnswered: !!mo.answers[this.s.markMoment.markId] };
+    if (this.s.round && ['INTRO', 'BETTING'].includes(this.s.phase)) {
+      const rival = rivalOf(this.s.players, p.id);
+      if (rival) v.me.prank = { rivalId: rival.id, rivalName: rival.name, hand: prankHand(this.s.round.public.roundId, p.id), picked: this.s.pranks?.[p.id] || null };
+    }
+    v.me.bonus = this.s.phase === 'RACE' ? this.bonusTotal(p.id) : 0;
     if (this.s.phase === 'RACE' && this.s.live) {
       const st = this.liveStandings() || [];
       const mine = new Set((this.s.bets[p.id] || []).map((b) => b.runnerId || b.pick).filter((x) => x && x !== 'yes' && x !== 'no'));
       let ifNow = null; // "if it ended now": this player's net against the live order (same maths as settlement)
-      try { if (st.length && this.s.live.b >= 0) ifNow = Math.round(provisionalNet(this.s.round.public, { [p.id]: this.s.bets[p.id] || [] }, st.map((r) => r.runnerId))?.[p.id] ?? 0); } catch { ifNow = null; }
+      try { if (st.length && this.s.live.b >= 0) ifNow = Math.round(provisionalNet(this.s.round.public, { [p.id]: this.s.bets[p.id] || [] }, st.map((r) => r.runnerId))?.[p.id] ?? 0) + this.bonusTotal(p.id); } catch { ifNow = null; }
       v.me.live = { b: this.s.live.b, leaderId: st[0]?.runnerId || null, ifNow, mine: st.filter((r) => mine.has(r.runnerId)).map(({ runnerId, place, gapS, finished }) => ({ runnerId, place, gapS, finished })) };
     }
     return { ...v, role: 'phone' };

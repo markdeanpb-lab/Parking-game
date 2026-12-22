@@ -53,6 +53,15 @@ const RETORT = { goose_chase: 'Never make eye contact with a goose.', banana: 'W
   wasps: 'Not the time to wave your arms about.', ice_cream: 'Ninety-nine reasons to run.', leapfrog: 'Bit rude, that.', cartwheel: 'Ten for presentation.', hill_rope: 'That is NOT in the marshal handbook.',
   pedal_legs: 'Wrong sport. Right result.', front_crawl: 'Lovely technique, wrong venue.', lap_counter: 'Beep. And he\'s off.', flex_hill: 'Never skips arm day.', incline_button: 'Press harder, love.',
   foil_cape: 'He should have handed that back.', marathon_legs: 'Bless those knees.', bubble_wrap: 'Saving himself for Sunday.', lasso_reel: 'Is that allowed?! Is that ALLOWED?!' };
+// what the commentators say when the threat comes into view ({N} = the runner). Training-life lines are only used when it's true.
+const WARN_LINE = { goose_chase: 'There is a goose on the path, and it has seen {N}.', banana: 'Someone has dropped a banana skin. {N} has not noticed.', raincloud: 'One small black cloud. It seems to be following {N}.',
+  rocket_shoes: '{N}\'s shoes are smoking. That can\'t be in the manual.', wasps: '{N} has just run past the bins. The bins had wasps.', ice_cream: 'Is that the ice-cream van? {N} has definitely heard it.',
+  leapfrog: '{N} is lining something up here.', cartwheel: '{N} has a look in his eye. A cartwheel sort of look.', lasso_reel: '{N} has a lasso. Where was he keeping that?', hill_rope: 'Maureen is at the top of the Hill, and she has brought a rope.',
+  pedal_legs: '{N} was out on the bike this week, and the legs remember.', front_crawl: 'Big puddle ahead, and {N} went swimming this week.', lap_counter: 'Somebody has started a stopwatch. {N} knows that sound.',
+  flex_hill: '{N} has been lifting weights. Here comes the Hill.', incline_button: '{N} was on the treadmill this week. He is looking for the buttons.', foil_cape: '{N} is still wearing the foil blanket from his half marathon.',
+  marathon_legs: '{N} is deep in marathon training, and the knees have just noticed.', bubble_wrap: '{N} has another race tomorrow. He has brought bubble wrap.' };
+const HELD = { lose: ['He has kept his place! I have no idea how.', 'Wobbled, panicked, carried on. No place lost.', 'Nobody got past. They were laughing too hard.', 'Dignity gone, position intact.', 'Still there! Like a stain.'],
+  gain: ['All that, and he hasn\'t passed a soul.', 'Much quicker. Exactly the same position.', 'Lovely burst. Nobody there to overtake.', 'A lot of effort to stay precisely where he was.'] };
 const FLAVOUR = { goose_chase: 1.0, banana: 0.8, raincloud: 0.4, rocket_shoes: 0.6, wasps: 0.5, ice_cream: 0.9, leapfrog: 0.7, cartwheel: 0.3, hill_rope: 0.2 };
 
 // training facts for one runner's morning: { ride, swim, weights, treadmill, intervals, half, marathon, raceTomorrow }
@@ -76,7 +85,7 @@ const pct = (r) => Math.round(Math.abs(r - 1) * 100);
 const km = (m) => `${(m / 1000).toFixed(1)} km`;
 const UP = (s) => String(s).toUpperCase();
 
-export function planHijinks({ racePlan, runners = [], facts = {}, backedBy = {}, backedIds = null, rng = 1, max = RULES.max } = {}) {
+export function planHijinks({ racePlan, runners = [], facts = {}, backedBy = {}, backedIds = null, rng = 1, max = RULES.max, noneShare = 0, recent = [] } = {}) {
   if (!racePlan?.runners?.length || !racePlan.timeMap?.map) return [];
   const R = typeof rng === 'function' ? rng : mulberry(typeof rng === 'number' ? rng : 1);
   const tm = racePlan.timeMap, PR = racePlan.runners;
@@ -88,7 +97,7 @@ export function planHijinks({ racePlan, runners = [], facts = {}, backedBy = {},
   const B = (t) => raceToBroadcast(tm, t);
   const rate = (t) => 1 / Math.max(1e-3, B(t + 0.5) - B(t - 0.5)); // race s per broadcast s here
   const leaderT = (m) => Math.min(...PR.map((r) => timeAtDistance(r.progress, m)));
-  const tFinalKm = leaderT(4000), tLast300 = leaderT(4700);
+  const tFinalKm = leaderT(4000), tLast300 = leaderT(4700), tRoar = leaderT(4480); // from the top of the last Hill the finish has the floor
   const top2 = (t) => rankAt(PR, t).slice(0, 2);
   const TF = Object.fromEntries(PR.map((r) => [r.id, trainingFacts(facts[r.id] || {})]));
   const C = [];
@@ -101,7 +110,7 @@ export function planHijinks({ racePlan, runners = [], facts = {}, backedBy = {},
     // the final km belongs to the lead battle: only a lead change there, and it gets THE gag if a backed runner is in it
     const lastLC = (racePlan.events || []).filter((x) => x.type === 'lead_change').at(-1);
     const finale = tp >= tFinalKm && lastLC && Math.abs(lastLC.raceS - tp) < 3 && lastLC.to === e.by; // the lead change that decided it
-    if (tp >= tFinalKm && !(finale && (isB(e.by) || isB(e.on)))) continue;
+    if (tp >= tFinalKm && !(finale && (isB(e.by) || isB(e.on))) && tp > tRoar) continue;
     if (seen.some((s) => Math.abs(s.t - tp) < 8 && s.ids.includes(e.by) && s.ids.includes(e.on))) continue; // back-and-forth counts once
     seen.push({ t: tp, ids: [e.by, e.on] });
     { const hold = rankAt(PR, tp + 20); if (hold.indexOf(e.by) > hold.indexOf(e.on)) continue; } // a place given straight back isn't a consequence
@@ -110,7 +119,7 @@ export function planHijinks({ racePlan, runners = [], facts = {}, backedBy = {},
     const pa = pace(A, mA - 150, mA + 50), pb = pace(Bq, mB - 150, mB + 50);
     const lead = (racePlan.events || []).some((x) => x.type === 'lead_change' && Math.abs(x.raceS - tp) < 3 && x.to === e.by);
     const base = { t: tp, atM: Math.round(mA), lead, early: mA < 700 };
-    if (finale) {
+    if (finale && (isB(e.by) || isB(e.on))) {
       C.push({ ...base, kind: 'lasso_reel', who: A.id, other: Bq.id, type: 'gain', finale: true, ratio: pa, strength: 20,
         truth: `${name(A.id)} really did take the lead from ${name(Bq.id)} at ${km(mA)} in the last kilometre. No rope was involved.` });
       continue;
@@ -147,15 +156,17 @@ export function planHijinks({ racePlan, runners = [], facts = {}, backedBy = {},
       if (p >= 1.08 && (!bestS || p > bestS.p)) bestS = { m0, p };
       if (p <= 0.92 && (!bestF || p < bestF.p)) bestF = { m0, p };
     }
-    if (bestS) for (const kind of LOSE_POOL) C.push({ kind, who: r.id, type: 'none', t: timeAtDistance(r.progress, bestS.m0 + 100), atM: bestS.m0 + 100, ratio: bestS.p, strength: (bestS.p - 1) * 10 - 1.5,
+    const own = (keys) => keys.filter((k) => TF[r.id][HIJINK_KINDS[k].fact] && !HIJINK_KINDS[k].hillOnly);
+    const factOf = (k) => (HIJINK_KINDS[k].fact ? { fact: TF[r.id][HIJINK_KINDS[k].fact].text } : {});
+    if (bestS) for (const kind of [...LOSE_POOL, ...own(['incline_button', 'foil_cape', 'marathon_legs', 'bubble_wrap'])]) C.push({ ...factOf(kind), kind, who: r.id, type: 'none', t: timeAtDistance(r.progress, bestS.m0 + 100), atM: bestS.m0 + 100, ratio: bestS.p, strength: (bestS.p - 1) * 10 - 1.5,
       truth: `${name(r.id)} really did slow down here: 200 m from ${km(bestS.m0)} at ${pct(bestS.p)}% below his own average pace.` });
-    if (bestF) for (const kind of ['rocket_shoes', 'wasps']) C.push({ kind, who: r.id, type: 'none', t: timeAtDistance(r.progress, bestF.m0 + 100), atM: bestF.m0 + 100, ratio: bestF.p, strength: (1 - bestF.p) * 10 - 1.5,
+    if (bestF) for (const kind of [...GAIN_POOL, ...own(['pedal_legs', 'front_crawl', 'lap_counter'])]) C.push({ ...factOf(kind), kind, who: r.id, type: 'none', t: timeAtDistance(r.progress, bestF.m0 + 100), atM: bestF.m0 + 100, ratio: bestF.p, strength: (1 - bestF.p) * 10 - 1.5,
       truth: `${name(r.id)} really did surge here: 200 m from ${km(bestF.m0)} at ${pct(bestF.p)}% quicker than his own average pace.` });
   }
   // ---- score ----
   for (const c of C) {
     const K = HIJINK_KINDS[c.kind];
-    c.score = c.strength + R() * 0.8 + (FLAVOUR[c.kind] || 0)
+    c.score = (recent.includes(c.kind) ? -3 : 0) + c.strength + R() * 0.8 + (FLAVOUR[c.kind] || 0)
       + (K.fact ? 3 : 0) // his own week: the best kind of gag
       + (isB(c.who) ? 4 : 0) + (c.other && isB(c.other) ? 2.5 : 0) // the money is watching
       + (c.type !== 'none' ? 2 : 0) + (c.lead ? 1.5 : 0) - (c.early ? 1.5 : 0);
@@ -169,7 +180,13 @@ export function planHijinks({ racePlan, runners = [], facts = {}, backedBy = {},
   }
   // ---- choose: best first, spread out, one of each kind, nothing overlapping (telegraph to until), >= gapB apart ----
   const out = [];
-  const pool = C.filter((c) => c.tel > 50 && c.at > 0 && (c.t < tFinalKm || c.finale) && (c.until < tLast300 || c.finale));
+  // what the viewer will actually see between the warning and the end: a place change must be real, and a "nothing
+  // happened" must be real too (that is what makes the phones' UH OH question a proper question)
+  const seenChange = (c) => rankAt(PR, c.until).indexOf(c.who) - rankAt(PR, Math.max(1, c.tel)).indexOf(c.who);
+  const honest = (c) => { const d = seenChange(c); return c.type === 'none' ? d === 0 : c.type === 'lose' ? d > 0 : d < 0; };
+  // "does the last man lose a place?" is not a question
+  const trivial = (c) => { const pl = rankAt(PR, Math.max(1, c.tel)).indexOf(c.who) + 1, k = HIJINK_KINDS[c.kind].cause; return k === 'surge' ? pl === 1 : pl === PR.length; };
+  const pool = C.filter((c) => c.tel > 50 && c.at > 0 && (c.until < tRoar || c.finale) && (c.finale || (honest(c) && !(c.type === 'none' && c.kind !== 'hill_rope' && trivial(c)))));
   { const f = pool.filter((c) => c.finale).at(-1); if (f) out.push(f); } // THE moment goes in first
   while (out.length < max) {
     let best = null, bestS = -1e9;
@@ -178,7 +195,9 @@ export function planHijinks({ racePlan, runners = [], facts = {}, backedBy = {},
       if (out.some((o) => B(c.tel) < B(o.until) + RULES.gapB && B(c.until) > B(o.tel) - RULES.gapB)) continue;
       if (out.filter((o) => o.who === c.who).length >= 3) continue;
       const near = out.length ? Math.min(...out.map((o) => Math.abs(B(c.beat) - B(o.beat)))) : 20;
-      const sc = c.score + 2 * Math.min(1, near / 18);
+      const nones = out.filter((o) => o.type === 'none').length;
+      const want = out.length >= 1 && nones < (out.length + 1) * noneShare; // keep some "he got away with it"
+      const sc = c.score + 2 * Math.min(1, near / 18) + (want ? (c.type === 'none' ? 8 : 0) : (c.type === 'none' && nones >= (out.length + 1) * noneShare ? -5 : 0));
       if (sc > bestS) { bestS = sc; best = c; }
     }
     if (!best) break;
@@ -207,8 +226,10 @@ export function planHijinks({ racePlan, runners = [], facts = {}, backedBy = {},
       const pool = c.finale ? (W && Lp ? MONEY.finaleBoth : W ? MONEY.finaleWin : Lp ? MONEY.finaleLose : null) : W && Lp ? MONEY.both : W ? MONEY.win : Lp ? MONEY.lose : null;
       if (pool) after = moneyLine(R, pool, usedMoney, { W, L: Lp, WR: name(winR), LR: name(loseR), G: GAG_NOUN[c.kind] || 'that' });
     }
+    const lean = K.cause === 'slow' || K.cause === 'hill' ? 'lose' : K.cause === 'surge' ? 'gain' : null; // the phones' question (null: a certain pass, no question)
+    if (c.type === 'none' && lean) { const f = HELD[lean].filter((t) => !usedMoney.has(t)); const t = f[Math.floor(R() * f.length)]; if (t) { usedMoney.add(t); after = t; } }
     return {
-      id: `hj${i + 1}`, kind: c.kind, who: c.who, ...(c.other ? { other: c.other } : {}),
+      id: `hj${i + 1}`, ...(lean ? { lean } : {}), warnLine: { speaker: i % 2 ? 'pam' : 'jeff', text: (WARN_LINE[c.kind] || 'Uh oh, {N}.').replace('{N}', name(c.who)) }, kind: c.kind, who: c.who, ...(c.other ? { other: c.other } : {}),
       raceS: { telegraph: r2(c.tel), at: r2(c.at), beat: r2(c.beat), until: r2(c.until), slow0: r2(c.beat - c.b0), slow1: r2(c.beat + c.b1) },
       telegraphAtBroadcastS: r2(B(c.tel)), atBroadcastS: r2(B(c.at)), beatBroadcastS: r2(B(c.beat)), untilBroadcastS: r2(B(c.until)),
       params: { atM: c.atM, ...(c.ratio ? { ratio: r2(c.ratio) } : {}), passB: r2(B(c.beat)) },

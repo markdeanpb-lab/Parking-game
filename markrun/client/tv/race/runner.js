@@ -182,7 +182,9 @@ export function createRunner(info, opts = {}) {
   // nose
   const nose = ink(G(`nose${hr}`, () => new THREE.SphereGeometry(hr * 0.14, 10, 8)), mSkin, 2); nose.position.set(0, hr * 0.84, hr * 0.97); head.add(nose);
   buildHair(look.hair, look.hat);
+  const beforeHat = head.children.length;
   buildHat(look.hat);
+  const hatParts = head.children.slice(beforeHat);
   // arms
   const arms = [];
   for (const s of [-1, 1]) {
@@ -223,6 +225,71 @@ export function createRunner(info, opts = {}) {
     if (kind !== 'floss') return;
     floss.visible = v > 0;
     if (v > 0) floss.userData.fluff.scale.setScalar(Math.max(0.15, v));
+  }
+
+  // ---- pranks: what the OTHER player made this runner wear (worn from the bet reveal to the podium) ----
+  const costume = { kinds: [], parts: [], swing: [] };
+  function setCostume(kinds = []) {
+    if (kinds.join() === costume.kinds.join()) return;
+    for (const o of costume.parts) o.parent?.remove(o);
+    costume.kinds = kinds.slice(); costume.parts = []; costume.swing = [];
+    const put = (parent, o) => { parent.add(o); costume.parts.push(o); o.traverse((m) => { if (m.isMesh && !m.userData.isOutline) m.castShadow = true; }); return o; };
+    const hats = kinds.filter((k) => k === 'cone' || k === 'chicken');
+    for (const h of hatParts) h.visible = !hats.length && !kinds.includes('flippers');
+    let top = hr * 1.72; // hats stack, if both of them had the same idea
+    for (const k of kinds) {
+      if (k === 'cone') {
+        const g = new THREE.Group(); g.position.y = top; g.rotation.z = 0.1; g.scale.setScalar(hr / 0.45);
+        const base = ink(G('pcBase', () => new RoundedBoxGeometry(0.86, 0.08, 0.86, 2, 0.03)), toon('#ff6a13')); g.add(base);
+        const c = ink(G('pcCone', () => new THREE.CylinderGeometry(0.06, 0.34, 1.0, 20).translate(0, 0.52, 0)), toon('#ff6a13')); g.add(c);
+        for (const [y, r0, r1, h] of [[0.34, 0.215, 0.265, 0.17], [0.68, 0.125, 0.175, 0.14]]) g.add(mesh(G(`pcBand${y}`, () => new THREE.CylinderGeometry(r0 + 0.012, r1 + 0.012, h, 20, 1, true)), toon('#ffffff'), { cast: false })).children.at(-1).position.y = y;
+        put(head, g); costume.swing.push((t, ph) => { g.rotation.z = 0.1 + Math.sin(ph) * 0.09; g.rotation.x = Math.sin(ph * 2) * 0.05; }); top += hr * 2;
+      } else if (k === 'chicken') {
+        const g = new THREE.Group(); g.position.y = top + hr * 0.15; g.scale.setScalar(hr / 0.45);
+        const Y = toon('#ffd94a'), O2 = toon('#ff8a1f'), Rr = toon('#ff3b3b');
+        const bod = ink(G('chB', () => new THREE.SphereGeometry(0.34, 18, 12).scale(0.85, 0.8, 1.2)), Y); bod.position.y = 0.2; g.add(bod);
+        const nk = new THREE.Group(); nk.position.set(0, 0.36, 0.26); g.add(nk);
+        const ne = ink(G('chN', () => new THREE.CapsuleGeometry(0.1, 0.32, 4, 10).translate(0, 0.16, 0)), Y); nk.add(ne);
+        const hd = ink(G('chH', () => new THREE.SphereGeometry(0.17, 14, 10)), Y); hd.position.y = 0.42; nk.add(hd);
+        const bk = ink(G('chK', () => new THREE.ConeGeometry(0.08, 0.24, 8).rotateX(Math.PI / 2)), O2, 2); bk.position.set(0, 0.4, 0.24); nk.add(bk);
+        for (let i = 0; i < 3; i++) { const cm = ink(G('chC', () => new THREE.SphereGeometry(0.065, 8, 6)), Rr, 2); cm.position.set(0, 0.59 - Math.abs(i - 1) * 0.03, 0.08 - i * 0.08); nk.add(cm); }
+        for (const sd of [-1, 1]) { const e = mesh(G('chE', () => new THREE.SphereGeometry(0.035, 8, 6)), mDark, { cast: false }); e.position.set(sd * 0.1, 0.47, 0.13); nk.add(e); const lg = ink(G('chL', () => new THREE.CapsuleGeometry(0.035, 0.36, 3, 6).translate(0, -0.18, 0)), O2, 2); lg.position.set(sd * 0.3, 0.12, 0.05); lg.rotation.z = sd * 0.25; g.add(lg); }
+        put(head, g); costume.swing.push((t, ph) => { nk.rotation.x = 0.25 + Math.sin(ph * 2) * 0.4; nk.rotation.z = Math.sin(ph) * 0.3; bod.scale.y = 1 + Math.sin(ph * 2) * 0.08; }); top += hr * 1.9;
+      } else if (k === 'clown') {
+        const red = toon('#ff2d3f');
+        for (const l of legs) { const s2 = put(l.an, ink(G(`clSh${look.build}`, () => new RoundedBoxGeometry(B.shoe[0] * 1.55, B.shoe[1] * 1.25, B.shoe[2] * 1.9, 3, B.shoe[1] * 0.5).translate(0, -B.shoe[1] * 0.2, B.shoe[2] * 0.62)), red)); void s2;
+          const cap2 = put(l.an, ink(G(`clT${look.build}`, () => new THREE.SphereGeometry(B.shoe[0] * 0.8, 14, 10).scale(1, 0.75, 1).translate(0, -B.shoe[1] * 0.1, B.shoe[2] * 1.4)), toon('#ffd23f'))); void cap2; }
+        const n2 = put(head, ink(G(`clN${hr}`, () => new THREE.SphereGeometry(hr * 0.27, 14, 10)), red)); n2.position.set(0, hr * 0.84, hr * 1.06);
+        for (const sd of [-1, 1]) { const tuft = put(head, ink(G(`clH${hr}`, () => new THREE.IcosahedronGeometry(hr * 0.42, 1)), toon('#ff7a1a'))); tuft.position.set(sd * hr * 1.12, hr * 1.25, -hr * 0.1); }
+      } else if (k === 'ring') {
+        const g = new THREE.Group(); g.position.y = 0.16; const rr = Math.max(B.torso[0], B.torso[2]) * 0.68;
+        const tube = ink(G(`rgT${look.build}`, () => new THREE.TorusGeometry(rr, 0.17, 12, 28).rotateX(Math.PI / 2)), toon('#ffd23f')); g.add(tube);
+        const nk = ink(G('rgN', () => new THREE.CapsuleGeometry(0.11, 0.26, 4, 10)), toon('#ffd23f')); nk.position.set(0, 0.28, rr + 0.05); g.add(nk);
+        const hd = ink(G('rgH', () => new THREE.SphereGeometry(0.19, 14, 10)), toon('#ffd23f')); hd.position.set(0, 0.52, rr + 0.08); g.add(hd);
+        const bk = ink(G('rgB', () => new RoundedBoxGeometry(0.2, 0.07, 0.2, 2, 0.03)), toon('#ff7a1a'), 2); bk.position.set(0, 0.48, rr + 0.3); g.add(bk);
+        for (const sd of [-1, 1]) { const e = mesh(G('rgE', () => new THREE.SphereGeometry(0.04, 8, 6)), mDark, { cast: false }); e.position.set(sd * 0.11, 0.58, rr + 0.22); g.add(e); }
+        put(hips, g); costume.swing.push((t, ph) => { g.rotation.z = Math.sin(ph) * 0.16; g.rotation.x = Math.cos(ph * 2) * 0.1; g.position.y = 0.16 + Math.sin(ph * 2) * 0.05; });
+      } else if (k === 'tutu') {
+        const P = toon('#ff8fcb', { side: THREE.DoubleSide }), P2 = toon('#ffd0ea', { side: THREE.DoubleSide }); const g = new THREE.Group();
+        for (const [i, m] of [[0, P], [1, P2], [2, P]]) { const f = ink(G(`ttF${look.build}${i}`, () => { const geo = new THREE.CylinderGeometry(B.torso[0] * 0.52, B.torso[0] * (1.12 - i * 0.12), 0.12, 40, 1, true); const ps = geo.attributes.position; for (let v = 0; v < ps.count; v++) if (ps.getY(v) < 0) { const a = Math.atan2(ps.getZ(v), ps.getX(v)); ps.setY(v, ps.getY(v) + Math.sin(a * 12) * 0.05); } geo.computeVertexNormals(); return geo; }), m, 2); f.position.y = 0.02 + i * 0.09; g.add(f); }
+        put(hips, g); costume.swing.push((t, ph) => { const q = 1 + Math.sin(ph * 2) * 0.22; g.scale.set(1, q, 1); g.rotation.z = Math.sin(ph) * 0.12; });
+      } else if (k === 'balloons') {
+        const g = new THREE.Group(); g.position.set(0, B.torso[1] * 0.8, -B.torso[2] / 2); const cols = ['#ff3d5a', '#2f8cff', '#ffd23f'];
+        const bs = cols.map((c, i) => { const p2 = new THREE.Group(); const bl = ink(G('blB', () => new THREE.SphereGeometry(0.34, 18, 14).scale(1, 1.18, 1)), toon(c)); bl.position.y = 1.5 + (i % 2) * 0.42; p2.add(bl); const str = mesh(G(`blS${i % 2}`, () => new THREE.CylinderGeometry(0.012, 0.012, 1.2 + (i % 2) * 0.42, 4).translate(0, (1.2 + (i % 2) * 0.42) / 2, 0)), toon('#ffffff'), { cast: false }); p2.add(str); g.add(p2); return p2; });
+        put(torso, g); costume.swing.push((t, ph, v) => { bs.forEach((x, i) => { x.rotation.x = -0.35 - Math.min(0.6, v * 0.12) + Math.sin(t * 3 + i) * 0.1; x.rotation.z = (i - 1) * 0.34 + Math.sin(t * 2.3 + i * 2) * 0.12; }); });
+      } else if (k === 'flippers') {
+        for (const l of legs) put(l.an, ink(G(`flF${look.build}`, () => { const geo = new RoundedBoxGeometry(B.shoe[0] * 1.9, 0.09, B.shoe[2] * 1.9, 2, 0.03); const ps = geo.attributes.position; for (let v = 0; v < ps.count; v++) { const q = (ps.getZ(v) / (B.shoe[2] * 0.95) + 1) / 2; ps.setX(v, ps.getX(v) * (0.45 + 0.55 * q)); } geo.computeVertexNormals(); return geo.translate(0, -B.shoe[1] * 0.6, B.shoe[2] * 0.95); }), toon('#17c3b2')));
+        const g = new THREE.Group();
+        const mk = ink(G(`flM${hr}`, () => new RoundedBoxGeometry(hr * 1.5, hr * 0.62, hr * 0.3, 3, hr * 0.14)), toon('#17c3b2')); mk.position.set(0, hr * 1.42, hr * 0.72); mk.rotation.x = -0.45; g.add(mk);
+        const gl = mesh(G(`flG${hr}`, () => new RoundedBoxGeometry(hr * 1.26, hr * 0.42, hr * 0.1, 2, hr * 0.05)), toon('#bff4ff'), { cast: false }); gl.position.set(0, hr * 1.47, hr * 0.86); gl.rotation.x = -0.45; g.add(gl);
+        const tb = ink(G(`flT${hr}`, () => new THREE.CapsuleGeometry(hr * 0.1, hr * 1.5, 4, 10)), toon('#ff7a1a')); tb.position.set(hr * 1.12, hr * 1.55, hr * 0.1); g.add(tb);
+        put(head, g);
+      } else if (k === 'wings') {
+        const W2 = toon('#dff6ff', { side: THREE.DoubleSide, transparent: true, opacity: 0.92 }); const g = new THREE.Group(); g.position.set(0, B.torso[1] * 0.62, -B.torso[2] / 2 - 0.05);
+        const ws = [-1, 1].map((sd) => { const p2 = new THREE.Group(); for (const [y, sc, rz] of [[0.24, 1, 0.55], [-0.16, 0.7, -0.35]]) { const w = ink(G(`wgW${sc}`, () => new THREE.SphereGeometry(0.42 * sc, 16, 10).scale(1.25, 0.72, 0.1).translate(0.5 * sc, 0, 0)), W2, 2.5); w.position.y = y; w.rotation.z = rz; p2.add(w); } p2.scale.x = sd; g.add(p2); return p2; });
+        put(torso, g); costume.swing.push((t) => { const f = Math.sin(t * 17) * 0.5; ws[0].rotation.y = -f - 0.15; ws[1].rotation.y = f + 0.15; });
+      }
+    }
   }
 
   // distraction / emote pop
@@ -460,11 +527,12 @@ export function createRunner(info, opts = {}) {
     if (head.userData.pony) head.userData.pony.rotation.x = 0.4 + Math.sin(st.phase * 2) * 0.35;
     if (head.userData.tail) head.userData.tail.rotation.x = 0.6 + Math.sin(st.phase * 2) * 0.3;
     if (head.userData.cape) head.userData.cape.rotation.x = 0.25 + Math.min(1.0, (p.speed ?? 0) * 0.14) + Math.sin(t * 8) * 0.08;
+    for (const f of costume.swing) f(t, st.phase, p.speed ?? 0);
     if (p.expr) expr = p.expr;
     setExpr(expr);
     if (pop.visible) { pop.position.y = topY + 0.45 + Math.sin(t * 6) * 0.08; const sc = 0.9 + Math.sin(t * 9) * 0.05; pop.scale.set(sc, sc, sc); }
   }
 
-  function dispose() { for (const d of disposables) d.dispose?.(); pop.material.dispose(); }
-  return { id: info.id, info, root, update, set, setPop, setExpr, setProp, dispose, height: topY, hipH, get popping() { return pop.visible; }, get state() { return state; }, get variant() { return variant; } };
+  function dispose() { setCostume([]); for (const d of disposables) d.dispose?.(); pop.material.dispose(); }
+  return { id: info.id, info, root, update, set, setPop, setExpr, setProp, setCostume, dispose, height: topY, hipH, get popping() { return pop.visible; }, get state() { return state; }, get variant() { return variant; } };
 }

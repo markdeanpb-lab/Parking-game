@@ -12,20 +12,24 @@ import { settle } from './settle.mjs';
 import { buildRacePlan } from './raceplan.mjs';
 import { chooseTheme, themeInfo, bandOf, THEMES, themeAnnouncement } from './themes.mjs';
 import { chooseHotTips } from './hottips.mjs';
+import { planLiveFun as plf } from './livefun.mjs';
 import { joinClue } from './headlines.mjs';
 import { makeProps, setLapStats, inPlayMarket as ipm, betRevealOrder as bro, sessionSuperlatives as ss } from './markets.mjs';
 
-// Cutscene planner (server/game/cutscenes.mjs, separate owner): loaded dynamically and feature-detected, so the game
-// still runs if the module is missing or broken. Hosts that create a round immediately after import can `await gameReady()`.
-let CUTSCENES = null;
-const cutscenesLoading = import('./cutscenes.mjs').then((m) => { CUTSCENES = m; }, () => { CUTSCENES = false; });
-export function gameReady() { return cutscenesLoading; }
+export const gameReady = () => Promise.resolve(); // (hosts may await it; nothing is loaded lazily any more)
 
 export const CURRENCY = { name: 'Parkpounds', singular: 'Parkpound', short: 'pp', symbol: 'ℙ' };
 export { COMMENTATORS };
 export { provisionalNet } from './provisional.mjs';
 export { coldOpenLines, lockLine, stampLine, rematchLine, awardLines, newsDeskScript } from './moments.mjs';
 export { themeAnnouncement } from './themes.mjs';
+// after the bets: live hijinks, UH OH questions, the eased race clock (sets round.racePlan)
+export function planLiveFun(round, betsByPlayer, players, rng) {
+  const mem = memFor(round);
+  const np = plf(round, betsByPlayer || {}, players?.length ? players : round.hidden?.players || [], makeRng(rng).int(2 ** 31), { recent: mem.hijinkKinds || [] });
+  if (np) mem.hijinkKinds = np.hijinks.map((h) => h.kind); // the next race prefers other gags
+  return np;
+}
 
 export const DEFAULT_SETTINGS = {
   roundBudget: 500,      // F5 economy: a fresh betting budget every round (NOT the score). Net profit is banked into the score.
@@ -222,21 +226,6 @@ export function createRound({ hist, sess = null, players = [], roundNumber = 1, 
   // 8. commentary
   plan.commentary = raceCommentary({ plan, runners, clues: Object.fromEntries(ids.map((id) => [id, { public: clues[id].public, private: Object.values(clues[id].private) }])), wildcardId, rng: R, mem });
 
-  // 8b. cutscenes (TV only, at race start): chosen from real data triggers by cutscenes.mjs. Freeze/replay pause the clock;
-  //     nothing here changes a time. Defensive: if the planner is missing or throws, the race simply has no cutscenes.
-  const csSeed = R.int(2 ** 31); // always drawn, so the rest of the round is identical with or without the planner
-  if (S.cutscenes === true && typeof CUTSCENES?.planCutscenes === 'function') { // OFF by default: the user scrapped the pausing cutaways (2026-11-20)
-    try {
-      const csRunners = plan.runners.map((pr) => {
-        const i = ids.indexOf(pr.id), rr = runners[i];
-        return { id: pr.id, progress: pr.progress, diversions: pr.diversions ?? null, officialS: pr.officialS, facts: perfs[i].facts, features: perfs[i].features,
-          nickname: rr.nickname, shortName: rr.shortName, personality: rr.personality,
-          date: perfs[i].date }; // server-only: lets era/pair gags compare runs; never sent to clients or shown
-      });
-      const cs = CUTSCENES.planCutscenes({ racePlan: plan, runners: csRunners, theme, rng: makeRng(csSeed), sessionMemory: mem, roundNumber });
-      if (Array.isArray(cs)) plan.cutscenes = cs;
-    } catch (e) { plan.cutscenes = []; mem.cutsceneErrors = (mem.cutsceneErrors || 0) + 1; void e; }
-  }
   const thInfo = themeInfo(theme, R, perfs);
 
   const pub = {

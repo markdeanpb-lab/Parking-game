@@ -7,16 +7,18 @@
 // createHijinks(ctx) -> { frame(dt, b), seek(b), reset(), dispose(), list, activeAt(b) }
 // ctx: { scene, camera, C, world, runners: {id: runner}, pubById, getPlan(), getSim(), emit(evt), container }
 import * as THREE from 'three';
-import { Bag, rigOf, makeGoose, makePuffs, makeActor, makeCloud, makeRain, CAST, bubbleTexture, signTexture, board, sprite, popScale, smooth, clamp01, backOut, V } from '../cutscenes/kit.js';
+import { Bag, rigOf, makeGoose, makePuffs, makeActor, makeCloud, makeRain, CAST, bubbleTexture, signTexture, board, sprite, popScale, smooth, clamp01, backOut, V } from './kit.js';
 import { PATH_W } from '../course.js';
 
 const POST = 1.4; // props linger a little after a hijink
 const u0 = 'min(1vw,1.78vh)';
-const CSS = `.mrh-chip{position:absolute;left:50%;bottom:calc(${u0}*4.6);transform:translateX(-50%) skewX(-8deg) scale(.6);opacity:0;transition:opacity .18s,transform .22s cubic-bezier(.3,1.6,.5,1);
+const CSS = `.mrh-chip{position:absolute;left:50%;bottom:calc(${u0}*9.6);transform:translateX(-50%) skewX(-8deg) scale(.6);opacity:0;transition:opacity .18s,transform .22s cubic-bezier(.3,1.6,.5,1);
   background:#ffd23f;color:#14183c;border:calc(${u0}*.32) solid #14183c;border-radius:calc(${u0}*.8);padding:calc(${u0}*.15) calc(${u0}*1.3);
   font-family:var(--font-display,"Lilita One","Arial Black",sans-serif);font-size:calc(${u0}*2.3);box-shadow:0 calc(${u0}*.45) 0 #14183c;pointer-events:none;z-index:4;white-space:nowrap}
 .mrh-chip.on{opacity:1;transform:translateX(-50%) skewX(-8deg) scale(1)}
 .mrh-chip.lose{background:#ff3d5a;color:#fff}.mrh-chip.gain{background:#2fd16b;color:#fff}
+.mrh-chip.held{background:#fff}
+body.callui .mrh-warn{display:none}
 .mrh-chip b{display:inline-flex;align-items:center;justify-content:center;width:1.25em;height:1.25em;border-radius:50%;margin-right:.35em;border:calc(${u0}*.2) solid #14183c;vertical-align:-.2em;font-size:.85em;animation:mrhflash .4s steps(2) 5}
 .mrh-chip small{font-size:.62em;opacity:.95;margin-left:.45em}
 @keyframes mrhflash{50%{transform:scale(1.35)}}
@@ -81,6 +83,7 @@ export function createHijinks(ctx) {
       if (inst.badge) { const r = ctx.runners[h.who]; const f = u - bt - 0.6; inst.badge.visible = !!h.consequence && f > 0 && f < 2.6 && !!r; if (inst.badge.visible) { inst.badge.position.copy(r.root.position).add(V(0, r.height + 1.9 + Math.sin(f * 5) * 0.08, 0)); popScale(inst.badge, f, 0, 0.25); } }
       // DOM: uh-oh (telegraph), caption (gag), consequence (after the pass)
       if (b >= tel(h) && b < beat(h) - 0.3) wn = h;
+      if (b >= tel(h) + 0.1 && u < 0.2 && !said.has(`${h.id}w`) && h.warnLine?.text) { said.add(`${h.id}w`); ctx.emit?.({ kind: 'commentary', text: h.warnLine.text, speaker: h.warnLine.speaker, priority: 3, hijink: h.id, broadcastS: b }); }
       const nm = String(h.name || ctx.pubById[h.who]?.shortName || ctx.pubById[h.who]?.nickname || '').toUpperCase();
       if (u >= 0 && u < bt + 0.6) cap = { key: `${h.id}c`, html: `${esc(h.caption)} · ${esc(nm)}`, cls: '' };
       if (h.consequence && u >= bt + 0.6 && u < h.untilBroadcastS - h.atBroadcastS + 1.4) {
@@ -89,6 +92,9 @@ export function createHijinks(ctx) {
         const places = q.fromText && q.toText && q.fromText !== q.toText ? `${lose ? '▼' : '▲'} ${q.fromText}→${q.toText}` : `${lose ? '−1' : '+1'} PLACE`;
         const dt = q.deltaS != null && Math.abs(q.deltaS) >= 0.5 && (lose ? q.deltaS > 0 : q.deltaS < 0) ? `<small>${lose ? 'LOST' : 'GAINED'} ${Math.abs(q.deltaS).toFixed(1)} s</small>` : '';
         cap = { key: `${h.id}q`, html: `${av ? `<b style="background:${av.colour}">${esc(av.emoji)}</b>` : ''}${esc(nm)} ${places}${dt}`, cls: q.type };
+      }
+      if (!h.consequence && h.lean && u >= bt + 0.9 && u < h.untilBroadcastS - h.atBroadcastS + 1.2) {
+        const pl = h.call?.from; cap = { key: `${h.id}q`, html: `${esc(nm)} ${h.lean === 'lose' ? 'HANGS ON' : 'STAYS PUT'}${pl ? ` · STILL ${pl}${['th', 'st', 'nd', 'rd'][pl] || 'th'}` : ''}`, cls: 'held' };
       }
       if (u >= 0.3 && !said.has(h.id) && h.line?.text) { said.add(h.id); ctx.emit?.({ kind: 'commentary', text: h.line.text, speaker: h.line.speaker, priority: 3, hijink: h.id, broadcastS: b }); }
       if (u >= bt + 0.9 && !said.has(`${h.id}a`) && h.after?.text) { said.add(`${h.id}a`); ctx.emit?.({ kind: 'commentary', text: h.after.text, speaker: h.after.speaker, priority: 3, hijink: h.id, broadcastS: b }); }
@@ -102,7 +108,7 @@ export function createHijinks(ctx) {
   }
   function seek(b) {
     sync(); clearAll(); said.clear();
-    for (const h of list) { if (h.atBroadcastS + 0.3 < b) said.add(h.id); if (beat(h) + 0.9 < b) said.add(`${h.id}a`); if (beat(h) + 3.0 < b) said.add(`${h.id}r`); }
+    for (const h of list) { if (tel(h) + 0.1 < b) said.add(`${h.id}w`); if (h.atBroadcastS + 0.3 < b) said.add(h.id); if (beat(h) + 0.9 < b) said.add(`${h.id}a`); if (beat(h) + 3.0 < b) said.add(`${h.id}r`); }
     chip.className = 'mrh-chip'; chipKey = ''; warn.className = 'mrh-warn'; warnKey = '';
   }
   function reset() { seek(-1e9); said.clear(); }

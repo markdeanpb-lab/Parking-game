@@ -10,8 +10,7 @@ import { createFallbackRaceView } from './fallback-race.js';
 import { Race3D, introPlan } from './race-bridge.js';
 import { provisionalNet } from '../../server/game/provisional.mjs';
 import * as Moments from '../../server/game/moments.mjs';
-import * as Cutscenes from '../../server/game/cutscenes.mjs';
-import { broadcastToRace, distanceAt } from '../../server/game/raceplan.mjs';
+import { broadcastToRace, raceToBroadcast, distanceAt } from '../../server/game/raceplan.mjs';
 const moment = (name, ...a) => { try { return typeof Moments[name] === 'function' ? Moments[name](...a) : null; } catch { return null; } };
 
 const params = new URLSearchParams(location.search);
@@ -72,7 +71,8 @@ const net = connect({
   onStatus: (st) => { $('#conn').classList.toggle('hidden', st === 'open' || st === 'connecting'); },
   onState: (st) => onState(st),
   onMessage: (m) => {
-    if (m.t === 'react') spawnReaction(m.playerId, m.emoji);
+    if (m.t === 'roar') roarHandler?.(m.taps);
+    else if (m.t === 'react') spawnReaction(m.playerId, m.emoji);
     else if (m.t === 'refresh') refreshLog(m.step, m.msg);
     else if (m.t === 'refreshDone') refreshFinished(m.ok, m.msg);
     else if (m.t === 'claimRequest') claimRequest(m);
@@ -565,22 +565,10 @@ function disposeRaceView() {
   raceLayer.innerHTML = '';
   document.body.classList.remove('racing');
 }
-// Cutscenes that actually played in this round's broadcast (the results reveal shows their "what really happened").
-let cutLog = { roundId: null, ids: new Set(), kind: null };
-function cutsceneTruthsFor(st) {
-  const plan = st.racePlan;
-  if (!plan?.cutscenes?.length) return [];
-  let all;
-  try { all = typeof Cutscenes.cutsceneTruths === 'function' ? Cutscenes.cutsceneTruths(plan) : null; } catch { all = null; }
-  all ||= plan.cutscenes.filter((c) => c.truth).map((c) => ({ cutsceneId: c.id, kind: c.kind, label: c.kind, runnerId: c.who, text: c.truth }));
-  const played = cutLog.roundId === st.round?.roundId ? cutLog.ids : null;
-  // a TV reloaded mid-race lost its log: then show what the plan says played (2D view: no cutscenes at all)
-  const list = played && played.size ? all.filter((t) => played.has(t.cutsceneId)) : (cutLog.roundId === st.round?.roundId && cutLog.kind === '2d' ? [] : all);
-  return list.filter((t) => t.text).slice(0, 3);
-}
 // The finish stamp hook is read from the view's creation opts when it fires, so every view (including an intro view
 // reused for the race) routes it through this shell-level handler, which the race screen sets.
 let winnerStampHandler = null;
+let roarHandler = null; // live taps from the phones on the final straight
 const playersForView = (list) => (list || []).map((p) => ({ id: p.id, name: p.name, avatar: p.avatar }));
 async function makeRaceView(opts, { allow2d = true } = {}) {
   disposeRaceView();
@@ -1079,7 +1067,7 @@ function marketHtml(s) {
 function raceScreen(st) {
   const tok = makeToken();
   const round = st.round;
-  const root = el(`<div class="race-ov"><div class="live panel slant red"><div class="unslant" style="display:flex;gap:14px;align-items:center"><span class="dot"></span>LIVE · ${esc(round.title)}</div></div><div class="market-layer"></div><div class="ifnow"></div><div class="stamps"></div></div>`);
+  const root = el(`<div class="race-ov"><div class="live panel slant red"><div class="unslant" style="display:flex;gap:14px;align-items:center"><span class="dot"></span>LIVE · ${esc(round.title)}</div></div><div class="market-layer"></div><div class="purses"></div><div class="callp"></div><div class="roars"></div><div class="stamps"></div></div>`);
   screenEl.appendChild(root);
   document.body.classList.add('racing');
   const mkLayer = $('.market-layer', root);
@@ -1087,8 +1075,9 @@ function raceScreen(st) {
   let finished = 0;
   const startRaceBed = () => { if (S?.settings?.music !== false && !tok.cancelled && !finished) audio.startMusic('race'); };
   let marketState = 'idle'; // idle | waiting | open | done
-  // P4: ONE live number per player - "if it ended now" - from the game's provisionalNet and the live order
-  const ifnowEl = $('.ifnow', root);
+  // one live number per player, at the two ends of the running order: "if it ended now" (bets by the game's own
+  // provisionalNet on the live order, plus the round's call / roar bonuses)
+  const pursesEl = $('.purses', root);
   const lastNet = {};
   let ifIv = null;
   function liveOrder(b) {
@@ -1102,24 +1091,104 @@ function raceScreen(st) {
     if (!Number.isFinite(b) || b < 3 || !S?.bets) return;
     let nets;
     try { nets = provisionalNet(S.round, S.bets, liveOrder(b)); } catch { return; }
-    if (!ifnowEl.children.length) ifnowEl.innerHTML = S.players.map((p) => `<div class="ifp" data-pid="${p.id}">${avatarHtml(p.avatar, 40)}<span class="nm">${esc(p.name)}</span><b class="num">±0</b></div>`).join('') + '<div class="ifl">if it ended now</div>';
+    if (!pursesEl.children.length) {
+      const side = [[], []]; S.players.forEach((p, i) => side[i % 2].push(p));
+      pursesEl.innerHTML = side.map((list, i) => `<div class="purse-col ${i ? 'r' : 'l'}">${list.map((p) => `<div class="purse" data-pid="${p.id}" style="--pc:${esc(p.avatar.colour)}">${avatarHtml(p.avatar, 58)}<div><small>IF IT ENDED NOW</small><b class="num">±0</b></div></div>`).join('')}</div>`).join('');
+    }
     for (const p of S.players) {
-      const n = Math.round(nets?.[p.id] ?? 0);
+      const n = Math.round((nets?.[p.id] ?? 0) + (S.bonus?.[p.id] || 0));
       if (lastNet[p.id] === n) continue;
-      const row = ifnowEl.querySelector(`.ifp[data-pid="${p.id}"]`);
+      const row = pursesEl.querySelector(`.purse[data-pid="${p.id}"]`);
       if (!row) continue;
       const bEl = row.querySelector('b');
       const prevN = lastNet[p.id];
       lastNet[p.id] = n;
+      row.classList.toggle('neg', n < 0);
       if (prevN == null) { bEl.textContent = signedMoney(n); continue; }
       countUp(bEl, prevN, n, 600, (x) => signedMoney(x));
       row.classList.remove('up', 'down'); void row.offsetWidth; row.classList.add(n > prevN ? 'up' : 'down');
     }
   }
+
+  // ---- the live show on the broadcast clock: the phones' UH OH calls, then the final-straight roar ----
+  const callEl = $('.callp', root), roarEl = $('.roars', root);
+  const hjs = (st.racePlan.hijinks || []).map((h) => ({ h, tel: h.telegraphAtBroadcastS ?? h.atBroadcastS - 1.5, beat: h.beatBroadcastS ?? h.atBroadcastS + 2 }));
+  const firstFinB = raceToBroadcast(st.racePlan.timeMap, Math.min(...st.racePlan.runners.map((r) => r.officialS)));
+  const ROAR_LEAD_S = 15; // the last stretch only: thumbs have limits
+  const callState = { cur: null, shownKey: '', until: 0 };
+  let roarState = 'idle', roarTaps = {}, roarPrev = 0, cheer = 0;
+  const callQ = (o) => (o.lean === 'lose' ? { q: 'WILL HE LOSE A PLACE?', yes: 'LOSES IT', no: 'HANGS ON' } : { q: 'WILL HE GAIN A PLACE?', yes: 'GAINS ONE', no: 'STAYS PUT' });
+  function drawCall() {
+    const c = S?.calls;
+    const o = c?.open, done = callState.cur && c?.log?.find((x) => x.id === callState.cur);
+    const x = o || (done && Date.now() < callState.until ? done : null);
+    document.body.classList.toggle('callui', !!x);
+    if (!x) { if (callState.shownKey) { callState.shownKey = ''; callEl.classList.add('out'); setTimeout(() => { if (!callState.shownKey) callEl.innerHTML = ''; }, 350); } return; }
+    const key = `${x.id}|${JSON.stringify(x.answers)}|${done && !o ? 'done' : ''}`;
+    if (key === callState.shownKey) return;
+    const fresh = !callState.shownKey.startsWith(`${x.id}|`);
+    if (!fresh && Object.keys(x.answers).length) audio.play('pop');
+    callState.shownKey = key;
+    const r = runnerById(round, x.runnerId), L = callQ(x), isDone = !o;
+    const side = (a) => S.players.filter((p) => x.answers[p.id] === a).map((p) => `<span class="cp ${isDone ? (a === x.outcome ? 'won' : 'lost') : ''}">${avatarHtml(p.avatar, 62)}${isDone && a === x.outcome ? `<b>+${x.won?.[p.id] || c.pp}</b>` : ''}</span>`).join('');
+    const left = o ? Math.max(0, o.closesAt - net.serverNow()) : 0, all = o ? Math.max(1, o.closesAt - o.at) : 1;
+    callEl.classList.remove('out');
+    callEl.innerHTML = `<div class="cq ${fresh ? 'fresh' : ''} ${isDone ? 'done' : ''} ${x.lean}" style="--c1:${esc(r?.colour?.primary || '#2a62e0')}">
+      <div class="cside yes ${isDone ? (x.outcome === 'yes' ? 'right' : 'wrong') : ''}"><span class="lab">${L.yes}</span><span class="chips">${side('yes')}</span></div>
+      <div class="cmid"><span class="rp">${r ? portrait(r, 120) : ''}</span><div class="tx"><div class="uh">${isDone ? esc(r?.shortName || r?.nickname || '') : 'UH OH!'}</div><div class="cqq">${isDone ? (x.outcome === 'yes' ? L.yes : L.no) : L.q}</div></div>${o ? `<i class="bar" style="animation-duration:${all}ms;animation-delay:-${all - left}ms"></i>` : ''}</div>
+      <div class="cside no ${isDone ? (x.outcome === 'no' ? 'right' : 'wrong') : ''}"><span class="lab">${L.no}</span><span class="chips">${side('no')}</span></div></div>`;
+  }
+  function drawRoar() {
+    if (roarState === 'idle') return;
+    const total = Object.values(roarTaps).reduce((a, x) => a + x, 0), top = Math.max(40, ...Object.values(roarTaps));
+    cheer = Math.max(cheer * 0.9, Math.min(1, (total - roarPrev) / 3)); roarPrev = total;
+    raceView?.setCheer?.(roarState === 'open' ? 0.3 + 0.7 * cheer : 1);
+    for (const p of S.players) {
+      const m = roarEl.querySelector(`[data-pid="${p.id}"]`); if (!m) continue;
+      const n = roarTaps[p.id] || 0;
+      if (Number(m.dataset.n) !== n) { m.dataset.n = n; m.querySelector('i').style.height = `${Math.round(8 + 92 * n / top)}%`; m.classList.remove('hit'); void m.offsetWidth; m.classList.add('hit'); }
+    }
+    const w = S.roar && !S.roar.open ? S.roar.winnerId : null;
+    if (roarState === 'open' && S.roar && !S.roar.open) {
+      roarState = 'closed';
+      roarEl.classList.add('closed');
+      if (w) { const m = roarEl.querySelector(`[data-pid="${w}"]`); m?.classList.add('won'); m?.appendChild(el(`<b class="pp">LOUDEST! +${S.roar.pp}</b>`)); }
+      tok.timers.push(setTimeout(() => { roarEl.innerHTML = ''; raceView?.setCheer?.(0); }, T(4200)));
+    }
+  }
+  function openRoar() {
+    roarState = 'open'; roarTaps = Object.fromEntries(S.players.map((p) => [p.id, 0])); roarPrev = 0;
+    send({ t: 'roarOpen', roundId: round.roundId });
+    roarEl.classList.remove('closed');
+    roarEl.innerHTML = S.players.map((p, i) => `<div class="roar ${i % 2 ? 'r' : 'l'}" style="--pc:${esc(p.avatar.colour)};--k:${Math.floor(i / 2)}" data-pid="${p.id}"><div class="tube"><i></i></div><span class="av">${avatarHtml(p.avatar, 78)}</span></div>`).join('') + '<div class="roar-h outlined">MASH YOUR PHONES!</div>';
+    audio.play('crowd', { dur: 8, peak: 0.4 });
+  }
+  roarHandler = (taps) => { roarTaps = { ...taps }; if (roarState === 'open' && Math.random() < 0.25) audio.play('tick'); };
+  function liveShow(v) {
+    const b = v?.broadcastTime;
+    if (!Number.isFinite(b) || !S || marketState === 'waiting') { return; }
+    for (const x of hjs) {
+      if (!x.h.call) continue;
+      if (!x.opened && b >= x.tel + 0.1 && b < x.beat - 2.2) {
+        x.opened = true; callState.cur = x.h.id; callState.until = 0;
+        send({ t: 'callOpen', roundId: round.roundId, id: x.h.id, ms: Math.round((x.beat - 0.9 - b) * 1000 / SPEED) });
+        audio.play('sting_in', { gain: 0.5 });
+      }
+      if (x.resolved && S.calls?.open?.id === x.h.id && Date.now() - x.sentAt > 400) { x.sentAt = Date.now(); callState.until = Date.now() + 4000; send({ t: 'callResolve', roundId: round.roundId, id: x.h.id }); } // (refused while the window was still open)
+      if (x.opened && !x.resolved && b >= x.beat + 0.7) {
+        x.resolved = true; x.sentAt = Date.now();
+        send({ t: 'callResolve', roundId: round.roundId, id: x.h.id });
+        callState.until = Date.now() + 4000;
+        if (x.h.consequence?.type === 'lose') audio.play('sadtrombone', { gain: 0.5 }); else audio.play(x.h.consequence ? 'fanfare' : 'pop', { gain: 0.5 });
+        tok.timers.push(setTimeout(() => { if (Object.keys(S?.calls?.log?.find((q) => q.id === x.h.id)?.won || {}).length) audio.play('kaching'); }, 350));
+      }
+    }
+    if (roarState === 'idle' && b >= firstFinB - ROAR_LEAD_S && b < firstFinB - 1) openRoar();
+    if (roarState === 'open' && b >= firstFinB && !roarEl.dataset.sent) { roarEl.dataset.sent = '1'; send({ t: 'roarClose', roundId: round.roundId }); }
+    drawCall(); drawRoar();
+  }
   // P8: per-player stamps after the finish replay
   let stamped = false;
-  let cutActive = null, cutSpeaker = null;
-  cutLog = { roundId: round.roundId, ids: new Set(), kind: null };
   winnerStampHandler = () => showStamps();
   function showStamps() {
     if (stamped || tok.cancelled) return;
@@ -1128,7 +1197,7 @@ function raceScreen(st) {
     try { nets = provisionalNet(S.round, S.bets || {}, st.racePlan.finishOrder); } catch { /* */ }
     const box = $('.stamps', root);
     S.players.forEach((p, i) => {
-      const n = Math.round(nets[p.id] ?? 0);
+      const n = Math.round((nets[p.id] ?? 0) + (S.bonus?.[p.id] || 0));
       setTimeout(() => {
         if (tok.cancelled) return;
         box.appendChild(el(`<div class="stamp ${n > 0 ? 'win' : n < 0 ? 'lose' : ''}" style="--c:${esc(p.avatar.colour)}">${avatarHtml(p.avatar, 70)}<span>${esc(p.name.toUpperCase())} ${n > 0 ? `WINS ${money(n)}` : n < 0 ? signedMoney(n) : 'BREAKS EVEN'}</span></div>`));
@@ -1140,7 +1209,7 @@ function raceScreen(st) {
   }
   let priceSaid = false;
   let marketResolve = null;
-  let clockIv = null, mkIv = null;
+  let clockIv = null, mkIv = null, showIv = null;
   async function runMarket(v) {
     marketState = 'waiting';
     try { v.setPaused(true, { market: true, marketText: 'Bet on your phones — one bet each!' }); } catch { /* */ }
@@ -1187,7 +1256,6 @@ function raceScreen(st) {
     clearInterval(loadHb);
     if (tok.cancelled) return;
     if (!v) { root.appendChild(el('<div class="race-err panel red">Race view failed to load</div>')); return; }
-    cutLog.kind = raceViewKind;
     document.body.classList.add('racing');
     if (raceViewKind === '3d') root.querySelector('.live')?.remove(); // the 3D HUD has its own lap/distance chips
     if (raceViewKind !== '3d') {
@@ -1200,32 +1268,18 @@ function raceScreen(st) {
     voice.forget(`intro:${round.roundId}`); voice.forget(`reveal:${round.roundId}`);
     // report the broadcast clock so phones can show their runners live (they never get the plan)
     clockIv = setInterval(() => { const b = v.broadcastTime; if (Number.isFinite(b)) send({ t: 'raceTime', roundId: round.roundId, b }); }, 1000);
+    v.setCostumes?.(st.costumes || S?.costumes || {});
     ifIv = setInterval(() => updateIfNow(v), 500);
+    showIv = setInterval(() => liveShow(v), 100);
     v.playRace((e) => {
       if (tok.cancelled || !e) return;
       log({ type: 'race-event', e: e.type || 'line', text: e.text });
       if (e.kind === 'countdown') { audio.play(e.n === 0 ? 'go' : 'beep'); if (e.n === 0) { audio.play('horn'); audio.play('crowd', { dur: 3, peak: 0.28 }); startRaceBed(); } return; }
       if (e.kind === 'photo_finish') { audio.play('stamp'); audio.play('heartbeat', { beats: 5 }); say("It's a photo finish! Hold your breath!", 'pam', 3); return; }
       if (e.kind === 'winner_replay_done') { showStamps(); return; }
-      // cutscenes: a sting in and out; live commentary is dropped while one plays, its own lines are spoken instead
-      if (e.kind === 'cutscene') {
-        if (e.phase === 'start') {
-          cutActive = e.id; cutSpeaker = null;
-          if (cutLog.roundId === round.roundId) cutLog.ids.add(e.id);
-          voice.clear(); audio.duck(true); audio.play('scratch');
-          const kind = String(e.cutscene?.kind || '');
-          setTimeout(() => audio.play(/everest|heart_vs_heart|pointing_standoff|sore_loser|pb_bell|test_strength|before_after/.test(kind) ? 'sting_drama' : /funfair|duck|ice_cream|goose|cannonball|spaghetti|raincloud|wrong_kit|breakfast|treadmill|incline|mirror|photographer/.test(kind) ? 'sting_comedy' : 'sting_in', { gain: 0.55 }), 260);
-        } else if (e.phase === 'end' && (cutActive === e.id || cutActive)) {
-          cutActive = null;
-          audio.play(cutSpeaker === 'pam' ? 'clink' : 'scratch');
-        }
-        return;
-      }
       if (e.text && (e.kind === 'commentary' || !e.type)) {
         if (marketState === 'waiting') return;
-        if (cutActive && !e.cutscene) return; // the cutscene has the floor
-        if (e.cutscene) cutSpeaker = e.speaker || 'jeff';
-        voice.say(e.text, e.speaker || 'jeff', { priority: e.cutscene ? 3 : e.priority || 2 });
+        voice.say(e.text, e.speaker || 'jeff', { priority: e.priority || 2 });
         return;
       }
       switch (e.type) {
@@ -1272,7 +1326,7 @@ function raceScreen(st) {
       mkLayer.innerHTML = marketHtml(s);
       if (again) mkLayer.querySelector('.mk')?.classList.add('again'); // no re-pop on every state push
     },
-    destroy: () => { cancelToken(tok); clearInterval(clockIv); clearInterval(mkIv); clearInterval(ifIv); marketResolve?.(); audio.stopMusic(0.8); winnerStampHandler = null; },
+    destroy: () => { cancelToken(tok); clearInterval(clockIv); clearInterval(mkIv); clearInterval(ifIv); clearInterval(showIv); roarHandler = null; document.body.classList.remove('callui'); marketResolve?.(); audio.stopMusic(0.8); winnerStampHandler = null; },
   };
 }
 
@@ -1314,165 +1368,62 @@ function resultsScreen(st) {
     const lines = res.commentary || [];
     lines.slice(0, 2).forEach((l) => say(l.text, l.speaker, 3));
     await waitVoice(t, 4000, 7000);
-    done(0);
+    done(s.resultsStage);
   }
 
-  // The reveal: the emotional peak. Each run gets its moment in the spotlight, last place to the winner: a face-down
-  // card, (if someone is Mark) "Remember this one?" on his phone and "Does he really?" on the others', then the flip:
-  // the Strava title (or the punchline) big, the context line, PB/rank and weather badges, and the clue that mattered.
-  // The card then drops into the row below; the winner stays big for the punchline.
-  async function stageReveal() {
+  // The reveal, last thing in the round: all five cards are on the table. The losers flip along the bottom one after
+  // another (and stay readable), then the winner flips big. One dramatised gag gets its "what really happened".
+  async function stageReveal(s1) {
     const t = tok;
-    const s0 = S || st;
+    const s0 = S || s1;
     const order = res.finishOrder.map((f) => f.runnerId);
     const n = order.length;
-    const mark = markPlayerOf(s0);
-    root.innerHTML = head('WHO WERE THEY REALLY?', mark ? `Every runner was a real ${esc(mark.name)}, on a real Saturday 🕵️` : 'Every runner was a real Mark, on a real Saturday 🕵️')
-      + `<div class="rvx-spot"></div><div class="rvx-ask"></div><div class="rvx-row">${order.map((rid, i) => {
-        const r = runnerById(round, rid);
-        return `<div class="rvm" data-i="${i}" style="--c1:${esc(r?.colour?.primary || '#2a62e0')}"><div class="rvm-in"><div class="rvm-f"><span class="rp">${r ? portrait(r, 96) : ''}</span><span class="q outlined">?</span></div><div class="rvm-b"></div></div></div>`;
-      }).join('')}</div>`;
-    const spot = $('.rvx-spot', root), ask = $('.rvx-ask', root);
-    const minis = $$('.rvm', root);
-    await sleepT(700, t);
-    for (let i = n - 1; i >= 0; i--) {
+    const win = revealModel(s0, order[0]);
+    root.innerHTML = head('WHO WERE THEY REALLY?', 'Every runner was a real Mark, on a real Saturday 🕵️')
+      + `<div class="rvx-spot">${revealCardHtml(win)}</div><div class="rvs-row" style="--n:${Math.max(1, n - 1)}">${order.slice(1).map((rid) => miniCardHtml(revealModel(s0, rid))).join('')}</div>`;
+    const minis = $$('.rvs', root), card = $('.rvc', root);
+    card.classList.add('winner');
+    await sleepT(900, t);
+    for (let i = n - 1; i >= 1; i--) {
       if (t.cancelled) return;
-      const m = revealModel(s0, order[i]);
-      minis.forEach((x, j) => x.classList.toggle('on', j === i));
-      spot.innerHTML = revealCardHtml(m);
-      const card = $('.rvc', spot);
-      if (i === 0) card.classList.add('winner');
-      audio.play('whoosh');
+      const c = minis[i - 1];
       voice.groupStarts(`res:reveal${i}:${round.roundId}`);
-      // the memory moment: Mark's phone asks first; the TV waits for the answers (or ~9 s)
-      if (mark) {
-        send({ t: 'markAsk', roundId: round.roundId, runnerId: m.rid, index: n - 1 - i });
-        await markWait(t, m.rid, mark);
-        if (t.cancelled) return;
-      } else await sleepT(i === n - 1 ? 600 : 400, t);
-      card.classList.add('flip');
-      audio.play(i === 0 ? 'fanfare' : 'cardflip');
-      if (i === 0) { confetti(document.body, { count: 90 }); audio.play('crowd', { dur: 5, peak: 0.3 }); }
-      const line = revealLine(m, i, n);
-      if (line) say(line.text, line.speaker, i === 0 || i === n - 1 ? 3 : 2);
-      if (mark) showMarkVerdict(card, m.rid, mark, t);
-      await sleepT(i === 0 ? 2600 : 3000, t);
-      if (i > 0) await waitVoice(t, 300, 4500);
-      if (t.cancelled) return;
-      ask.textContent = '';
-      minis[i].classList.add('done');
-      $('.rvm-b', minis[i]).innerHTML = `${ordinalHtml(m.place)}<b class="t">${esc(m.shortBig)}</b><span class="num">${esc(m.time)}</span>`;
-      if (i > 0) { card.parentElement.classList.add('away'); await sleepT(350, t); }
+      c.classList.add('flip'); audio.play('cardflip');
+      const line = revealLine(revealModel(s0, order[i]), i, n);
+      if (line) say(line.text, line.speaker, 2);
+      await sleepT(i === n - 1 ? 3000 : 2300, t);
     }
-    minis.forEach((x) => x.classList.remove('on'));
-    // a beat of silence, then the punchline lands (a generic Strava title already shows it big on the card)
-    const w0 = revealModel(s0, order[0]);
-    const punch = w0.generic ? '' : w0.reveal.punchline;
-    await waitVoice(t, 900, 5000);
-    if (punch && !t.cancelled) {
-      root.appendChild(el(`<div class="punch"><div class="anim-pop">${esc(punch)}</div></div>`));
-      audio.play('stamp');
-      say(punch, 'pam', 3);
+    if (t.cancelled) return;
+    audio.play('drumroll', { dur: 1 });
+    card.closest('.rvc-wrap').classList.add('wobble');
+    await sleepT(1000, t);
+    if (t.cancelled) return;
+    voice.groupStarts(`res:reveal0:${round.roundId}`);
+    card.classList.add('flip'); audio.play('fanfare'); audio.play('crowd', { dur: 5, peak: 0.3 }); confetti(document.body, { count: 110 });
+    const wl = revealLine(win, 0, n);
+    if (wl) say(wl.text, wl.speaker, 3);
+    await waitVoice(t, 3800, 8000);
+    if (t.cancelled) return;
+    if (!win.generic && win.reveal.punchline) { say(win.reveal.punchline, 'pam', 3); await waitVoice(t, 2200, 6000); }
+    const tr = truthFor(s0);
+    if (tr && !t.cancelled) {
+      const sh = $('.res-head .sh', root);
+      if (sh) { sh.classList.add('truth'); sh.innerHTML = `<b>WHAT REALLY HAPPENED</b> ${esc(tr)}`; }
+      audio.play('sting_comedy', { gain: 0.6 });
+      say(tr, 'jeff', 3);
+      await waitVoice(t, 3500, 8000);
     }
-    const rmf = typeof res.realMarkFact === 'string' ? res.realMarkFact : res.realMarkFact?.text;
-    if (rmf && !t.cancelled) {
-      await waitVoice(t, 2200, 6000);
-      root.querySelectorAll('.punch').forEach((x) => x.classList.add('gone'));
-      root.appendChild(el(`<div class="punch rmf"><div class="anim-pop"><small>THE REAL MARK</small>${esc(rmf)}</div></div>`));
-      say(rmf, 'jeff', 3);
-    }
-    const truths = cutsceneTruthsFor(S || st);
-    if (truths.length && !t.cancelled) {
-      await waitVoice(t, 2200, 6000);
-      if (t.cancelled) return;
-      root.querySelectorAll('.punch').forEach((x) => x.classList.add('gone'));
-      root.classList.add('truthing');
-      root.appendChild(el(`<div class="truths"><div class="th outlined white thin">WHAT REALLY HAPPENED</div>${truths.map((x, i) => {
-        const r = runnerById(round, x.runnerId);
-        return `<div class="tr panel white" style="animation-delay:${0.15 + i * 0.35}s"><span class="rp">${r ? portrait(r, 70) : ''}</span><div><span class="tk">DRAMATISATION</span><b>${esc(x.text)}</b></div></div>`;
-      }).join('')}</div>`));
-      audio.play('sting_comedy', { gain: 0.7 });
-      say(`What really happened: ${truths[0].text}`, 'pam', 2);
-      await waitVoice(t, 3500 + truths.length * 1200, 8000);
-    } else await waitVoice(t, 3000, 6000);
-    done(1);
-  }
-  // wait for Mark's answer (and the believers/doubters) on this card; the banner shows who has answered
-  async function markWait(t, rid, mark) {
-    const ask = $('.rvx-ask', root);
-    const others = (S || st).players.filter((p) => p.id !== mark.id);
-    ask.innerHTML = `<div class="mk-ask anim-pop"><span class="ic">📱</span><div class="tx"><b>${esc(mark.name.toUpperCase())}: REMEMBER THIS ONE?</b>${others.length ? `<small>${others.map((p) => esc(p.name)).join(' & ')}: does he really? Believe or doubt: +${MARK_BONUS_PP}pp if you're right</small>` : '<small>Answer on your phone</small>'}</div><span class="who"></span><span class="cd num"></span></div>`;
-    const t0 = Date.now();
-    const maxMs = SPEED > 1.5 ? Math.max(T(9000), 3500) : 9000; // fast test runs still give the phones a moment
-    for (;;) {
-      if (t.cancelled) return;
-      const mm = S?.markMoment;
-      if (mm?.log?.some((x) => x.runnerId === rid)) break;
-      const o = mm?.open?.runnerId === rid ? mm.open : null;
-      if (o) {
-        const left = Math.max(0, Math.ceil((o.closesAt - net.serverNow()) / 1000));
-        const cd = ask.querySelector('.cd'); if (cd && cd.textContent !== String(left)) cd.textContent = String(left);
-        const who = ask.querySelector('.who');
-        const html = (o.answered || []).map((pid) => { const p = S.players.find((x) => x.id === pid); return p ? avatarHtml(p.avatar, 44) : ''; }).join('');
-        if (who && who.innerHTML !== html) { who.innerHTML = html; if (html) audio.play('pop'); }
-      }
-      if (Date.now() - t0 > maxMs) break;
-      await new Promise((r) => setTimeout(r, 120));
-    }
-    ask.querySelector('.mk-ask')?.classList.add('out');
-  }
-  // the verdict arrives with the state (possibly a moment after the flip)
-  function showMarkVerdict(card, rid, mark, t) {
-    let tries = 0;
-    const iv = setInterval(() => {
-      if (t.cancelled || ++tries > 40) { clearInterval(iv); return; }
-      const e = S?.markMoment?.log?.find((x) => x.runnerId === rid);
-      if (!e) return;
-      clearInterval(iv);
-      const v = markVerdict(e, mark, S.players);
-      if (!v) return;
-      card.querySelector('.rvc-top')?.appendChild(el(`<div class="mk-verdict ${v.cls} anim-pop">${v.html}</div>`));
-      audio.play(Object.keys(e.bonus || {}).length ? 'kaching' : 'stamp');
-      say(v.say, 'jeff', 2);
-    }, 150);
-    t.timers.push(iv);
-  }
-
-  async function stageClues(s) {
-    const t = tok;
-    const all = res.clueReview || [];
-    let items = all.filter((c) => c.highlight).slice(0, 3);
-    if (!items.length) items = all.filter((c) => c.verdict !== 'neutral').slice(0, 3);
-    if (!items.length) { root.innerHTML = ''; await sleepT(300, t); done(2); return; }
-    const clueText = new Map((s.clues || []).map((c) => [c.id, c]));
-    root.innerHTML = head('THE CLUES THAT MATTERED', 'Useful… or a red herring? 🐟') + `<div class="clue-list big">${items.map((c) => {
-      const r = runnerById(round, c.runnerId);
-      const ct = clueText.get(c.clueId);
-      const p = s.players.find((x) => x.id === c.owner);
-      const owner = c.owner === 'public' ? `📺 PUBLIC CLUE${ct?.label ? ` · ${esc(ct.label.toUpperCase())}` : ''}` : `${ct?.tier === 'hot' ? '🔥' : '🤫'} ${esc(p?.name || 'Secret')}'S ${ct?.tier === 'hot' ? 'HOT TIP' : 'SECRET CLUE'}`;
-      const verdict = { useful: 'USEFUL ✓', red_herring: 'RED HERRING 🐟', neutral: 'MEH' }[c.verdict] || esc(c.verdict);
-      return `<div class="cl panel"><div class="rp">${r ? portrait(r, 100) : ''}</div><div class="txt"><div class="own">${owner} · ${esc(r?.nickname || '')}</div>${esc(c.text || ct?.text || '')}${c.quip ? `<div class="quip">${esc(c.quip)}</div>` : ''}</div><div class="verdict ${esc(c.verdict)}">${verdict}</div></div>`;
-    }).join('')}</div>`;
-    const els = $$('.cl', root);
-    for (let i = 0; i < els.length; i++) {
-      if (t.cancelled) return;
-      els[i].classList.add('show');
-      setTimeout(() => { audio.play('sting'); audio.play('stamp'); }, T(250));
-      if (items[i].quip) say(items[i].quip, i % 2 ? 'jeff' : 'pam', 2);
-      await waitVoice(t, 2500, 5000);
-    }
-    await waitVoice(t, 2000, 4000);
-    done(2);
+    done(s1.resultsStage);
   }
 
   async function stagePayouts(s) {
     const t = tok;
-    const res = s.results || st.results; // fresh: "Remember this one?" bonuses land during the reveal
+    const res = s.results || st.results; // fresh
     const drinking = s.settings.drinkingMode;
     root.innerHTML = head('PAY DAY', 'The bookie settles up 💰') + `<div class="payouts">${s.players.map((p) => {
       const pay = res.payouts?.[p.id] || { bets: [], net: 0, score: scoreOf(p) };
       const lines = ((pay.bets || []).map((b) => { const o = betOutcome(b); return `<div class="pl ${o.kind === 'won' ? 'won' : o.kind === 'push' ? 'push' : 'lost'}"><span class="mark">${o.kind === 'won' ? '✅' : o.kind === 'push' ? '↩️' : '❌'}</span><div class="lb">${esc(betLabel(round, b))}<small>${money(b.stake)} at ${esc(oddsText(round, b))}</small></div><div class="r">${o.text}</div></div>`; }).join('') || '<div class="pl show"><div class="lb">No bets placed. Sensible. Boring.</div></div>')
-        + (pay.bonus ? `<div class="pl won bonus"><span class="mark">🧠</span><div class="lb">Memory bonus<small>called Mark's memory right</small></div><div class="r">${signedMoney(pay.bonus)}</div></div>` : '');
+        + (pay.extras || []).map((x) => `<div class="pl won bonus"><span class="mark">${x.kind === 'roar' ? '📣' : '😱'}</span><div class="lb">${esc(x.label)}<small>${esc(x.detail || '')}</small></div><div class="r">${signedMoney(x.amount)}</div></div>`).join('');
       return `<div class="pay panel slant" data-pid="${p.id}" style="background:${esc(p.avatar.colour)}"><div class="unslant" style="display:flex;flex-direction:column;height:100%">
         <div class="who">${avatarHtml(p.avatar, 90)}${esc(p.name)}</div>
         <div class="lines">${lines}</div>
@@ -1488,9 +1439,7 @@ function resultsScreen(st) {
       const pay = res.payouts?.[p.id]; if (!pay) continue;
       const panel = root.querySelector(`.pay[data-pid="${p.id}"]`);
       const netEl = panel.querySelector('.net');
-      const bankEl = null;
       netEl.style.visibility = 'visible'; netEl.classList.add('anim-pop');
-      void bankEl;
       if (!best || pay.net > best.net) best = { ...pay, p, panel };
       if (!worst || pay.net < worst.net) worst = { ...pay, p, panel };
     }
@@ -1514,8 +1463,8 @@ function resultsScreen(st) {
       say(loseLine(worst.p.name, worst.net, round.roundId), 'pam', 3);
     }
     if (!best?.net && !worst?.net) say('Nobody won, nobody lost. The bookie is furious.', 'pam', 2);
-    await waitVoice(t, 5000, 8000);
-    done(3);
+    await waitVoice(t, 4000, 8000);
+    done(s.resultsStage);
   }
   function drinkHtml(net, pid) {
     if (Array.isArray(res.drinks)) {
@@ -1525,20 +1474,6 @@ function resultsScreen(st) {
     if (net < 0) { const n = Math.min(5, Math.max(1, Math.ceil(-net / 100))); return `<div class="drink panel yellow">🍺 Take ${n} sip${n > 1 ? 's' : ''}!</div>`; }
     if (net > 0) { const n = Math.min(5, Math.max(1, Math.ceil(net / 150))); return `<div class="drink panel yellow">👉 Hand out ${n} sip${n > 1 ? 's' : ''}</div>`; }
     return '<div class="drink panel yellow">🥤 Water break</div>';
-  }
-
-  async function stageAwards(s) {
-    const t = tok;
-    const awards = res.awards || [];
-    if (!awards.length && !res.archetype?.label) { await sleepT(200, t); done(4); return; }
-    root.innerHTML = head('ROUND AWARDS', '🏆') + `<div class="awards">${res.archetype?.label ? `<div class="arch panel yellow anim-pop"><div class="al display">${esc(res.archetype.label)}</div><div class="ab">${esc(res.archetype.blurb || '')}</div></div>` : ''}${awards.map((a) => {
-      const p = s.players.find((x) => x.id === a.playerId);
-      return `<div class="award panel slant ${p ? '' : 'yellow'}" style="${p ? `background:${esc(p.avatar.colour)}` : ''}"><div class="unslant" style="display:flex;align-items:center;gap:28px"><span class="trophy">🏆</span>${p ? avatarHtml(p.avatar, 84) : ''}<div><div class="at outlined white thin">${esc(a.title)}${p ? ` — ${esc(p.name)}` : ' — everyone'}</div><div class="ax" style="color:${p ? '#fff' : 'var(--ink)'}">${esc(a.text || '')}</div></div></div></div>`;
-    }).join('')}</div>`;
-    for (const a of $$('.award', root)) { if (t.cancelled) return; a.classList.add('show'); audio.play('fanfare'); await sleepT(1500, t); }
-    if (awards[0]) say(`${awards[0].title}! ${awards[0].text || ''}`, 'jeff', 2);
-    await waitVoice(t, 4500, 7000);
-    done(4);
   }
 
   async function runStage(s) {
@@ -1559,7 +1494,6 @@ function resultsScreen(st) {
       if (my.cancelled) return;
     }
     const name = s.resultStages[s.resultsStage];
-    root.classList.remove('truthing');
     if (first) prefetchResults(s);
     voice.groupStarts(`res:${name}:${round.roundId}`);
     log({ type: 'results-stage', stage: name });
@@ -1568,17 +1502,14 @@ function resultsScreen(st) {
       try { raceView.showPodium?.(res, { card: false }); } catch (e) { console.warn(e); }
     } else if (raceView && name === 'order') disposeRaceView();
     document.body.classList.toggle('racing', !!raceView);
-    ({ order: stageOrder, reveal: stageReveal, clues: stageClues, payouts: stagePayouts, awards: stageAwards }[name] || (async () => done(s.resultsStage)))(s).catch((e) => console.error(e));
+    ({ order: stageOrder, payouts: stagePayouts, reveal: stageReveal }[name] || (async () => done(s.resultsStage)))(s).catch((e) => console.error(e));
   }
   if (res) runStage(st);
   return { update: (s) => { if (s.results) runStage(s); }, destroy: () => { if (tok) cancelToken(tok); disposeRaceView(); } };
 }
-// ---------- reveal cards: one memory prompt per run ----------
-const MARK_BONUS_PP = 25; // server/net/game.mjs MARK_BONUS
+// ---------- reveal cards ----------
 const GENERIC_TITLE_RE = /^(morning|lunch|afternoon|evening|night)\s+(run|jog)$|^(run|parkrun)$|^finsbury( parkrun)?$/i;
 const ORD_WORDS = ['', 'First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Seventh', 'Eighth'];
-// The "Remember this one?" memory moment was removed at the user's request (too slow). "I'm Mark" still gives the other player an extra hot tip.
-const markPlayerOf = () => null;
 // Meteostat condition code (or the season word of the context line) -> icon + label
 function weatherBadge(x) {
   const w = x.weather || {};
@@ -1643,43 +1574,26 @@ function revealCardHtml(m) {
     </div>
   </div></div>`;
 }
+// the losers' cards along the bottom: small, but everything on them reads from the sofa
+function miniCardHtml(m) {
+  const r = m.r, size = m.bigLen > 60 ? 25 : m.bigLen > 34 ? 29 : 36;
+  const tie = m.tie && m.tie.verdict !== 'neutral' ? `<div class="mt ${esc(m.tie.verdict)}">${m.tie.verdict === 'useful' ? '✓ The clue was right' : '🐟 The clue fooled everyone'}</div>` : '';
+  return `<div class="rvs" style="--c1:${esc(r?.colour?.primary || '#2a62e0')}"><div class="rvs-in"><div class="rvs-f"><span class="rp">${r ? portrait(r, 200) : ''}</span>${ordinalHtml(m.place)}<span class="q outlined">?</span></div>
+    <div class="rvs-b"><div class="tp"><span class="rp">${r ? portrait(r, 60) : ''}</span><span class="nm">${esc(r?.shortName || r?.nickname || '')}</span>${ordinalHtml(m.place)}</div>
+      <div class="t" style="font-size:${size}px">${esc(m.big)}</div><div class="dt">${esc(m.date)} <b class="num">${esc(m.time)}</b></div>${m.badge ? `<div class="bg ${m.badge.cls}">${esc(m.badge.text)}</div>` : tie}</div></div></div>`;
+}
+// one gag's "what really happened" (the ones with a real training fact behind them first)
+function truthFor(s) {
+  const list = (s.racePlan?.hijinks || []).filter((h) => h.truth);
+  const h = list.find((x) => /His week: /.test(x.truth)) || list.find((x) => x.consequence) || list[0];
+  return h ? h.truth : '';
+}
 // what the commentators say as each card flips (deterministic, so it can be rendered ahead of time)
 function revealLine(m, i, n) {
   const nick = m.r?.nickname || 'this one';
   if (i === n - 1 && n > 1) return { speaker: 'pam', text: `In last place, ${nick}: ${m.date}. ${m.generic ? '' : `${m.big.replace(/[“”]/g, '')}.`}`.trim() };
   if (i === 0) return { speaker: 'jeff', text: `And the winner, ${nick}: ${m.date}, in ${m.time}.` };
-  return { speaker: i % 2 ? 'pam' : 'jeff', text: `${ORD_WORDS[m.place] || `Number ${m.place}`}: ${m.date}.${m.tie?.verdict === 'useful' ? ' And that clue was spot on.' : m.tie?.verdict === 'red_herring' ? ' And that clue? A red herring.' : ''}` };
-}
-// "Remember this one?" verdict for a card: chip on the card + a line
-function markVerdict(e, mark, players) {
-  const g = Object.entries(e.guesses || {}).map(([pid, ans]) => ({ p: players.find((x) => x.id === pid), ans, won: !!e.bonus?.[pid] })).filter((x) => x.p);
-  if (!e.mark && !g.length) return null;
-  const said = e.mark === 'yes' ? `🧠 ${esc(mark.name)}: “I remember it!”` : e.mark === 'no' ? `🤷 ${esc(mark.name)}: “No idea.”` : `🙊 ${esc(mark.name)} kept quiet`;
-  const chips = g.map((x) => `<span class="gch ${x.won ? 'won' : 'lost'}">${avatarHtml(x.p.avatar, 30)}${x.ans === 'believe' ? 'BELIEVED' : 'DOUBTED'}${x.won ? ` +${MARK_BONUS_PP}pp` : ''}</span>`).join('');
-  const o = g[0];
-  let sayTxt;
-  if (!e.mark) sayTxt = `${mark.name} isn't saying.`;
-  else if (!o) sayTxt = e.mark === 'yes' ? `${mark.name} remembers this one.` : `Not a flicker of recognition from ${mark.name}.`;
-  else if (e.mark === 'yes') sayTxt = o.ans === 'believe' ? `${mark.name} remembers it, and ${o.p.name} believes him. ${MARK_BONUS_PP} Parkpounds!` : `${mark.name} swears he remembers. ${o.p.name} isn't having it.`;
-  else sayTxt = o.ans === 'doubt' ? `${mark.name} has no memory of it, and ${o.p.name} called it. ${MARK_BONUS_PP} Parkpounds!` : `${mark.name} doesn't remember a thing. ${o.p.name} thought he would.`;
-  return { cls: e.mark === 'yes' ? 'yes' : 'no', html: `<div class="said">${said}</div>${chips ? `<div class="gs">${chips}</div>` : ''}`, say: sayTxt };
-}
-// every verdict line that could be said this round (two players: four outcomes), for pre-rendering
-function markVerdictLines(s) {
-  const mark = markPlayerOf(s);
-  if (!mark) return [];
-  const others = s.players.filter((p) => p.id !== mark.id);
-  const out = [];
-  for (const m of ['yes', 'no']) {
-    if (!others.length) out.push(markVerdict({ mark: m, guesses: {}, bonus: {} }, mark, s.players)?.say);
-    for (const ans of ['believe', 'doubt']) {
-      const o = others[0];
-      if (!o) continue;
-      const won = (ans === 'believe') === (m === 'yes');
-      out.push(markVerdict({ mark: m, guesses: { [o.id]: ans }, bonus: won ? { [o.id]: MARK_BONUS_PP } : {} }, mark, s.players)?.say);
-    }
-  }
-  return out.filter(Boolean).map((text) => ({ speaker: 'jeff', text }));
+  return { speaker: i % 2 ? 'pam' : 'jeff', text: `${ORD_WORDS[m.place] || `Number ${m.place}`}: ${m.date}.` };
 }
 // Results: everything the commentators will say, registered for pre-rendering as soon as the results exist.
 // Each stage is its own group, re-timed when the stage really starts.
@@ -1692,36 +1606,24 @@ function prefetchResults(s) {
   voice.prefetch(`res:order:${rid}`, lines((res.commentary || []).slice(0, 2).map((l) => ({ ...l, priority: 3 })), 2500).map((l) => ({ ...l, atMs: l.atMs + 4800 })), { startAt: now });
   const order = res.finishOrder.map((f) => f.runnerId);
   const n = order.length;
-  const mark = markPlayerOf(s);
-  const per = mark ? 9000 : 4200;
-  const revealStart = now + 11000;
+  const revealStart = now + 24000, per = 2500; // after the podium and pay day
   order.forEach((r, i) => {
     const m = revealModel(s, r);
     const k = n - 1 - i;
-    voice.prefetch(`res:reveal${i}:${rid}`, lines([{ ...revealLine(m, i, n), priority: 3 }]).map((l) => ({ ...l, atMs: mark ? 8000 : 900 })), { startAt: revealStart + k * per });
+    voice.prefetch(`res:reveal${i}:${rid}`, lines([{ ...revealLine(m, i, n), priority: 3 }]).map((l) => ({ ...l, atMs: 300 })), { startAt: revealStart + k * per });
   });
   const tail = [];
   const w0 = revealModel(s, order[0]);
   if (!w0.generic && w0.reveal.punchline) tail.push({ speaker: 'pam', text: w0.reveal.punchline, priority: 3 });
-  const rmf = typeof res.realMarkFact === 'string' ? res.realMarkFact : res.realMarkFact?.text;
-  if (rmf) tail.push({ speaker: 'jeff', text: rmf, priority: 3 });
-  const truths = cutsceneTruthsFor(s);
-  if (truths.length) tail.push({ speaker: 'pam', text: `What really happened: ${truths[0].text}` });
+  const tr = truthFor(s);
+  if (tr) tail.push({ speaker: 'jeff', text: tr, priority: 3 });
   voice.prefetch(`res:reveal-end:${rid}`, lines(tail, 4000), { startAt: revealStart + n * per });
-  voice.prefetch(`res:mark:${rid}`, lines(markVerdictLines(s), 50), { startAt: revealStart + per });
-  const all = res.clueReview || [];
-  let items = all.filter((c) => c.highlight).slice(0, 3);
-  if (!items.length) items = all.filter((c) => c.verdict !== 'neutral').slice(0, 3);
-  const cluesStart = revealStart + n * per + 9000;
-  voice.prefetch(`res:clues:${rid}`, lines(items.filter((c) => c.quip).map((c, i) => ({ text: c.quip, speaker: i % 2 ? 'jeff' : 'pam' })), 3000), { startAt: cluesStart });
   const pays = s.players.map((p) => ({ p, net: res.payouts?.[p.id]?.net ?? 0 }));
   const best = pays.reduce((a, b) => (!a || b.net > a.net ? b : a), null), worst = pays.reduce((a, b) => (!a || b.net < a.net ? b : a), null);
   const payLines = [];
   if (best && best.net > 0) payLines.push({ speaker: 'jeff', text: winLine(best.p.name, best.net, rid), priority: 3 });
   if (worst && worst.net < 0) payLines.push({ speaker: 'pam', text: loseLine(worst.p.name, worst.net, rid), priority: 3 });
-  voice.prefetch(`res:payouts:${rid}`, lines(payLines, 1500).map((l) => ({ ...l, atMs: l.atMs + 5000 })), { startAt: cluesStart + 12000 });
-  const aw = (res.awards || [])[0];
-  if (aw) voice.prefetch(`res:awards:${rid}`, lines([{ speaker: 'jeff', text: `${aw.title}! ${aw.text || ''}` }]).map((l) => ({ ...l, atMs: 1500 })), { startAt: cluesStart + 24000 });
+  voice.prefetch(`res:payouts:${rid}`, lines(payLines, 1500).map((l) => ({ ...l, atMs: l.atMs + 5000 })), { startAt: now + 10000 });
 }
 
 // payouts: each player's SCORE before -> after this round (scores can be negative, so a counter, not a share bar)

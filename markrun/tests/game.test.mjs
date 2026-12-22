@@ -17,7 +17,7 @@ import { loadData } from '../server/game/data.mjs';
 import { countWords } from '../server/game/text.mjs';
 
 const hist = historyDb();
-await gameReady(); // the optional cutscene planner is loaded dynamically
+await gameReady();
 const P2 = [{ id: 'p1', name: 'Alice' }, { id: 'p2', name: 'Bob' }];
 const freshSess = () => new DatabaseSync(':memory:');
 let sid = 0;
@@ -606,16 +606,4 @@ test('personal commentary: money-aware, at most 12 lines a race', () => {
     settleRound(r, bets, {});
   }
   assert.ok(money >= 4, `money lines in ${money}/8 races`);
-});
-
-test('cutscenes: attached to the race plan by the optional planner, deterministic, never on the public payload', () => {
-  const a = mk({ rng: 33001, sessionId: 'csA' }), b = mk({ rng: 33001, sessionId: 'csB' });
-  if (a.racePlan.cutscenes) {
-    assert.ok(Array.isArray(a.racePlan.cutscenes));
-    assert.deepEqual(a.racePlan.cutscenes, b.racePlan.cutscenes);
-  }
-  assert.ok(!JSON.stringify(a.public).includes('cutscenes'));
-  const off = mk({ rng: 33001, sessionId: 'csC', settings: { cutscenes: false } });
-  assert.equal(off.racePlan.cutscenes, undefined);
-  assert.deepEqual(off.public, a.public, 'the planner never changes the round itself');
 });
