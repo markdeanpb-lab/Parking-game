@@ -336,7 +336,7 @@ function renderFlow() {
   } else if (st.kind === 'prank') {
     const pk = me.prank;
     main = `<div class="kick">🤫 SABOTAGE (FASHION ONLY)</div><h1 class="h">What is ${esc(pk.rivalName)}'s runner wearing?</h1>
-      <div class="pranks">${pk.hand.map((x) => `<button class="prank ${pk.picked === x.id ? 'on' : ''}" data-prank="${x.id}"><span>${x.emoji}</span><b>${esc(x.label)}</b></button>`).join('')}</div>
+      <div class="pkts">${pk.hand.map((x) => `<button class="pkt ${pk.picked === x.id ? 'on' : ''}" data-prank="${x.id}"><span>${x.emoji}</span><b>${esc(x.label)}</b></button>`).join('')}</div>
       <p class="sub small">Whoever ${esc(pk.rivalName)} backs runs the whole race in it.</p>`;
     acts = `${navBack}<button class="btn ${pk.picked ? 'blue' : 'white'} grow" data-nav="1">${pk.picked ? 'Next ›' : 'Surprise me ›'}</button>`;
   } else {

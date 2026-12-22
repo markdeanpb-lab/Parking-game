@@ -10,6 +10,7 @@ import { createFallbackRaceView } from './fallback-race.js';
 import { Race3D, introPlan } from './race-bridge.js';
 import { provisionalNet } from '../../server/game/provisional.mjs';
 import * as Moments from '../../server/game/moments.mjs';
+import { PRANKS } from '../../server/game/livefun.mjs';
 import { broadcastToRace, raceToBroadcast, distanceAt } from '../../server/game/raceplan.mjs';
 const moment = (name, ...a) => { try { return typeof Moments[name] === 'function' ? Moments[name](...a) : null; } catch { return null; } };
 
@@ -271,7 +272,7 @@ function rankOf(players) {
 }
 const budgetOf = (st) => st?.round?.rules?.budget ?? st?.budget ?? st?.settings?.roundBudget ?? 500;
 function renderHud(st) {
-  const show = st.phase === 'BETTING' && !st.revealed;
+  const show = false; // (every screen draws its own players)
   hudBottom.classList.toggle('hidden', !show);
   document.body.classList.toggle('no-hud', !show);
   if (!show) { hudBottom.innerHTML = ''; return; }
@@ -280,6 +281,9 @@ function renderHud(st) {
   hudBottom.innerHTML = st.players.map((p) => `<span class="pill ${!p.connected ? 'off' : p.locked ? 'locked' : ''}" data-pid="${p.id}">${avatarHtml(p.avatar, 40)}<b>${esc(p.name)}</b><i>${!p.connected ? '📵' : p.locked ? '🔒 locked' : '🤔'}</i></span>`).join('');
 }
 
+let idleT = null;
+const wakeHint = () => { document.body.classList.remove('idle'); clearTimeout(idleT); idleT = setTimeout(() => document.body.classList.add('idle'), 2500); };
+window.addEventListener('mousemove', wakeHint); wakeHint();
 function renderNextHint(st) {
   const label = {
     INTRO: skipSeg ? 'Skip ⏭' : 'Skip intros ⏭', RACE: 'Skip race ⏭', RESULTS: 'Next ▶', SCOREBOARD: st.roundNumber >= st.roundsPerGame ? 'Final results ▶' : 'Next round ▶',
@@ -573,7 +577,7 @@ const playersForView = (list) => (list || []).map((p) => ({ id: p.id, name: p.na
 async function makeRaceView(opts, { allow2d = true } = {}) {
   disposeRaceView();
   const w = worldData || await worldPromise;
-  const full = { course: w.course, park: w.park, speed: SPEED, players: playersForView(S?.players), onWinnerStamp: (e) => winnerStampHandler?.(e), ...opts };
+  const full = { course: w.course, park: w.park, speed: SPEED, adaptive: params.get('quality') !== 'fixed', players: playersForView(S?.players), onWinnerStamp: (e) => winnerStampHandler?.(e), ...opts };
   if (Race3D?.createRaceView && !FORCE_2D) {
     try {
       try { raceView = await Race3D.createRaceView(raceLayer, full); } catch (e) {
@@ -894,12 +898,12 @@ const tvName = (r) => (r.nickname.length <= 18 ? r.nickname : runnerShort(r));
 // One card per runner: face, RANK (favourite..outsider), name, plain money ("50pp wins 200pp", fraction small), clue.
 function runnerCardHtml(round, r) {
   const { headline, kicker } = clueParts(r.publicClue, 8);
-  return `<div class="rc panel" data-rid="${r.id}">
-    <div class="top stripe" style="--c1:${esc(r.colour.primary)};--c2:${esc(shadeHex(r.colour.primary))}"><div class="rp">${portrait(r, 170)}</div></div>
-    <div class="rk">${rankHtml(round, r)}</div>
-    <div class="nick">${esc(tvName(r))}</div>
-    <div class="money">${winsHtml(round, { type: 'win', runnerId: r.id, stake: EXAMPLE_STAKE })}</div>
-    <div class="clue"><b>${esc(headline)}</b>${kicker ? `<small>${esc(kicker)}</small>` : ''}</div>
+  const bet = { type: 'win', runnerId: r.id, stake: EXAMPLE_STAKE };
+  return `<div class="bc" data-rid="${r.id}" style="--c1:${esc(r.colour.primary)};--c2:${esc(shadeHex(r.colour.primary))}">
+    <div class="bc-top"><div class="rp">${portrait(r, 250)}</div>${rankHtml(round, r)}</div>
+    <div class="bc-nick">${esc(tvName(r))}</div>
+    <div class="bc-money"><small>${money(EXAMPLE_STAKE)} wins</small><b class="num">${money(betWin(round, bet))}</b><i>${esc(oddsText(round, bet))}</i></div>
+    <div class="bc-clue"><b>${esc(headline)}</b>${kicker ? `<small>${esc(kicker)}</small>` : ''}</div>
   </div>`;
 }
 function shadeHex(hex) {
@@ -910,28 +914,35 @@ function shadeHex(hex) {
 function themeBadge(round) {
   const t = round?.theme;
   const dbl = Number(round?.payoutMultiplier) >= 2;
-  return `${t?.label ? `<div class="theme-badge panel slant grape"><div class="unslant"><span class="tk">THEME</span>${esc(t.label)}</div></div>` : ''}${dbl ? '<div class="double-badge outlined">DOUBLE PAYOUT ×2</div>' : ''}`;
+  return `${t?.label ? `<div class="theme-badge panel slant grape"><div class="unslant"><span class="tk">THEME</span>${esc(t.label)}</div></div>` : ''}${dbl ? '<div class="double-badge outlined">ALL WINS ×2</div>' : ''}`;
 }
 function stripHtml(round) {
-  const mus = (round.matchups || []).slice(0, 1).map((m) => {
-    const a = runnerById(round, m.a), b = runnerById(round, m.b);
-    if (!a || !b) return '';
-    return `<span class="si"><span class="sk">⚔️ HEAD-TO-HEAD</span><i class="dot" style="background:${esc(a.colour.primary)}"></i>${esc(runnerShort(a))} <span class="vs">v</span> <i class="dot" style="background:${esc(b.colour.primary)}"></i>${esc(runnerShort(b))}</span>`;
-  });
-  const props = (round.props || []).map((p) => `<span class="si prop"><span class="sk">🎡 SIDE BET</span>${esc(p.text)}</span>`);
-  return [...mus, ...props].filter(Boolean).join('<span class="sep">·</span>');
+  const m = (round.matchups || [])[0], a = m && runnerById(round, m.a), b = m && runnerById(round, m.b);
+  const mu = a && b ? `<div class="bs-h2h"><small>⚔️ HEAD-TO-HEAD</small><span><span class="rp">${portrait(a, 74)}</span>${esc(runnerShort(a))}<em>v</em>${esc(runnerShort(b))}<span class="rp">${portrait(b, 74)}</span></span></div>` : '';
+  const props = (round.props || []).slice(0, 1).map((p) => `<div class="bs-prop"><small>🎡 FUNFAIR SIDE BET</small><span>${esc(p.text)}</span></div>`).join('');
+  return mu + props;
 }
+const seatHtml = (p) => `<div class="seat ${!p.connected ? 'off' : p.locked ? 'locked' : ''}" style="--pc:${esc(p.avatar.colour)}">${avatarHtml(p.avatar, 78)}<div><b>${esc(p.name)}</b><small>${!p.connected ? 'phone lost' : p.locked ? 'LOCKED IN 🔒' : 'thinking…'}</small></div></div>`;
 function bettingScreen(st) {
   const round = st.round;
   const runners = [...round.runners].sort((a, b) => a.lane - b.lane);
   const root = el(`<div class="betting">
-    <div class="bet-head"><div class="h outlined">PLACE YOUR BETS!</div><div class="rt">Round ${round.number}/${st.roundsPerGame} · ${esc(round.title)}</div>${themeBadge(round)}<div class="timer num hidden"></div></div>
-    <div class="runner-grid n${runners.length}">${runners.map((r) => runnerCardHtml(round, r)).join('')}</div>
-    <div class="bstrip">${stripHtml(round)}</div>
+    <div class="bh"><div class="h outlined">PLACE YOUR BETS!</div><span class="bh-r"><small>ROUND ${round.number} OF ${st.roundsPerGame}</small>${themeBadge(round)}</span><div class="timer num hidden"></div></div>
+    <div class="bc-grid" style="--n:${runners.length}">${runners.map((r) => runnerCardHtml(round, r)).join('')}</div>
+    <div class="bs"><div class="seats l"></div><div class="bs-mid">${stripHtml(round)}</div><div class="seats r"></div></div>
     ${round.notice ? `<div class="notice panel grape">🃏 ${esc(round.notice)}</div>` : ''}
   </div>`);
   screenEl.appendChild(root);
-  $$('.rc', root).forEach((c, i) => { c.style.animation = `slide-up .5s ${i * 0.08}s cubic-bezier(.2,1.3,.4,1) both`; });
+  $$('.bc', root).forEach((c, i) => { c.style.animation = `slide-up .5s ${i * 0.08}s cubic-bezier(.2,1.3,.4,1) both`; });
+  let seatKey = '';
+  const seats = (s) => {
+    const k = s.players.map((p) => `${p.id}${p.locked}${p.connected}`).join();
+    if (k === seatKey) return;
+    seatKey = k;
+    $('.seats.l', root).innerHTML = s.players.filter((_, i) => i % 2 === 0).map(seatHtml).join('');
+    $('.seats.r', root).innerHTML = s.players.filter((_, i) => i % 2 === 1).map(seatHtml).join('');
+  };
+  seats(st);
   const timerEl = $('.timer', root);
   let lastSec = null;
   let hurried = false;
@@ -963,12 +974,20 @@ function bettingScreen(st) {
   const quips = runners.map((r) => ({ r, k: clueParts(r.publicClue, 8).kicker })).filter((x) => x.k && !/^…/.test(x.k));
   const pick = quips[Math.floor(Math.random() * quips.length)];
   const tipTimer = setTimeout(() => { if (pick) say(`${runnerShort(pick.r)}: ${pick.k}`, 'pam', 1); else { const t = tips[Math.floor(Math.random() * tips.length)]; say(t[1], t[0], 1); } }, T(12000));
-  return { destroy: () => { clearInterval(iv); clearTimeout(tipTimer); } };
+  return { update: seats, destroy: () => { clearInterval(iv); clearTimeout(tipTimer); } };
 }
 
 // =====================================================================================================
 // REVEAL (all locked): one bet at a time, smallest to largest (betRevealOrder), each with its line
 // =====================================================================================================
+function prankLine(x, seed) {
+  return pickBy([
+    `${x.by} has a gift for ${x.on}'s runner. It's ${x.def.worn}. It is not optional.`,
+    `And ${x.on}'s runner will be wearing ${x.def.worn} today. Thank ${x.by} for that.`,
+    `Kit check. ${x.on}'s runner appears to be in ${x.def.worn}. ${x.by} looks very pleased.`,
+    `${x.by} has been in ${x.on}'s kit bag. Out go the trainers, in come ${x.def.worn}.`,
+  ].slice(0, /s$/.test(x.def.worn) ? 4 : 3), `${seed}|${x.by}`);
+}
 function revealScreen(st) {
   const tok = makeToken();
   const round = st.round;
@@ -1030,6 +1049,18 @@ function revealScreen(st) {
         await sleepT(2200, tok);
       }
     }
+    // the pranks: what each player made the other one's runner wear
+    const worn = Object.entries(st.costumes || {}).flatMap(([rid, list]) => list.map((x) => ({ rid, ...x, def: PRANKS.find((q) => q.id === x.kind) }))).filter((x) => x.def);
+    if (worn.length) { await waitVoice(tok, 700, 3500); root.querySelector('.clash-stamp')?.remove(); }
+    for (const x of worn) {
+      if (tok.cancelled) return;
+      const card = root.querySelector(`.fo-card[data-rid="${x.rid}"]`);
+      card?.appendChild(el(`<div class="fo-worn"><span>${x.def.emoji}</span></div>`));
+      card?.appendChild(el(`<div class="fo-wtag">${esc(x.def.label)}<small>love from ${esc(x.by)}</small></div>`));
+      audio.play('sting_comedy', { gain: 0.6 });
+      say(prankLine(x, round.roundId), x === worn[0] ? 'jeff' : 'pam', 2);
+      await waitVoice(tok, 1700, 4500);
+    }
     await waitVoice(tok, 1200, 4000);
     if (tok.cancelled) return;
     for (const n of (Race3D?.createRaceView && !FORCE_2D ? [] : ['3', '2', '1'])) {
@@ -1074,7 +1105,7 @@ function raceScreen(st) {
   let lastWhoosh = 0, lastSwell = 0;
   let finished = 0;
   const startRaceBed = () => { if (S?.settings?.music !== false && !tok.cancelled && !finished) audio.startMusic('race'); };
-  let marketState = 'idle'; // idle | waiting | open | done
+  let marketState = 'idle'; // idle | due | waiting | done
   // one live number per player, at the two ends of the running order: "if it ended now" (bets by the game's own
   // provisionalNet on the live order, plus the round's call / roar bonuses)
   const pursesEl = $('.purses', root);
@@ -1166,7 +1197,7 @@ function raceScreen(st) {
   roarHandler = (taps) => { roarTaps = { ...taps }; if (roarState === 'open' && Math.random() < 0.25) audio.play('tick'); };
   function liveShow(v) {
     const b = v?.broadcastTime;
-    if (!Number.isFinite(b) || !S || marketState === 'waiting') { return; }
+    if (!Number.isFinite(b) || !S || marketState === 'waiting') return;
     for (const x of hjs) {
       if (!x.h.call) continue;
       if (!x.opened && b >= x.tel + 0.1 && b < x.beat - 2.2) {
@@ -1183,6 +1214,7 @@ function raceScreen(st) {
         tok.timers.push(setTimeout(() => { if (Object.keys(S?.calls?.log?.find((q) => q.id === x.h.id)?.won || {}).length) audio.play('kaching'); }, 350));
       }
     }
+    if (marketState === 'due' && !S.calls?.open && !callState.shownKey && !hjs.some((x) => b >= x.tel - 1 && b < x.beat + 1.5)) { log({ type: 'market' }); runMarket(v); return; }
     if (roarState === 'idle' && b >= firstFinB - ROAR_LEAD_S && b < firstFinB - 1) openRoar();
     if (roarState === 'open' && b >= firstFinB && !roarEl.dataset.sent) { roarEl.dataset.sent = '1'; send({ t: 'roarClose', roundId: round.roundId }); }
     drawCall(); drawRoar();
@@ -1287,7 +1319,7 @@ function raceScreen(st) {
         case 'lead_change': audio.play('whoosh'); audio.play('crowd', { dur: 2, peak: 0.18 }); break;
         case 'breakaway': audio.play('crowd', { dur: 2.5, peak: 0.2 }); break;
         case 'lap':
-          if (marketState === 'idle' && S?.marketAvailable) { log({ type: 'market' }); runMarket(v); } else audio.play('bell');
+          if (marketState === 'idle' && S?.marketAvailable) marketState = 'due'; else audio.play('bell'); // (liveShow opens the market once no call is on screen)
           break;
         case 'final_stretch': audio.play('crowd', { dur: 6, peak: 0.4 }); if (S?.settings?.music !== false) audio.startMusic('final'); break;
         case 'finish': finished++; if (finished === 1) { audio.stopMusic(0.6); audio.play('fanfare'); audio.play('crowd', { dur: 6, peak: 0.45 }); } break;
@@ -1352,12 +1384,12 @@ function resultsScreen(st) {
     const rows = res.finishOrder.map((f) => {
       const r = runnerById(round, f.runnerId);
       return `<div class="orow panel slant ${f.place === 1 ? 'first' : ''}" style="${f.place === 1 ? '' : `background:${esc(r?.colour?.primary || '#2a62e0')}`}"><div class="unslant" style="display:flex;align-items:center;gap:26px;width:100%">
-        ${ordinalHtml(f.place)}<div class="rp">${r ? portrait(r, 112) : ''}</div>
-        <div class="nm ${f.place === 1 ? '' : 'outlined white thin'}">${esc(r?.nickname || f.runnerId)}${res.favouriteId === f.runnerId ? ' <span class="fav">FAV</span>' : ''}<small>${esc(r?.tagline || '')}</small></div>
+        ${ordinalHtml(f.place)}<div class="rp">${r ? portrait(r, 100) : ''}</div>
+        <div class="nm ${f.place === 1 ? '' : 'outlined white thin'}">${esc(r?.nickname || f.runnerId)}${res.favouriteId === f.runnerId ? ' <span class="fav">FAV</span>' : ''}</div>
         <div class="bk">${backersFor(f.runnerId, s).join('')}</div>
         <div class="tm"><span class="num">${esc(f.timeText || fmtTime(f.officialS))}</span>${f.place > 1 && f.gapS != null ? `<span class="gap">+${Math.round(f.gapS)}s</span>` : ''}</div></div></div>`;
     });
-    root.innerHTML = head('THE RESULT', 'Official times, as recorded by the volunteers 📋') + `<div class="order">${rows.join('')}</div>`;
+    root.innerHTML = `<div class="ordside">${head('THE RESULT')}</div><div class="order">${rows.join('')}</div>`;
     const els = $$('.orow', root);
     for (let i = els.length - 1; i >= 0; i--) {
       if (t.cancelled) return;
@@ -1580,7 +1612,7 @@ function miniCardHtml(m) {
   const tie = m.tie && m.tie.verdict !== 'neutral' ? `<div class="mt ${esc(m.tie.verdict)}">${m.tie.verdict === 'useful' ? '✓ The clue was right' : '🐟 The clue fooled everyone'}</div>` : '';
   return `<div class="rvs" style="--c1:${esc(r?.colour?.primary || '#2a62e0')}"><div class="rvs-in"><div class="rvs-f"><span class="rp">${r ? portrait(r, 200) : ''}</span>${ordinalHtml(m.place)}<span class="q outlined">?</span></div>
     <div class="rvs-b"><div class="tp"><span class="rp">${r ? portrait(r, 60) : ''}</span><span class="nm">${esc(r?.shortName || r?.nickname || '')}</span>${ordinalHtml(m.place)}</div>
-      <div class="t" style="font-size:${size}px">${esc(m.big)}</div><div class="dt">${esc(m.date)} <b class="num">${esc(m.time)}</b></div>${m.badge ? `<div class="bg ${m.badge.cls}">${esc(m.badge.text)}</div>` : tie}</div></div></div>`;
+      <div class="t" style="font-size:${size}px">${esc(m.big)}</div><div class="dt">${esc(m.date.replace(/^\w+day /, ''))} <b class="num">${esc(m.time)}</b></div>${m.badge ? `<div class="bg ${m.badge.cls}">${esc(m.badge.text)}</div>` : tie}</div></div></div>`;
 }
 // one gag's "what really happened" (the ones with a real training fact behind them first)
 function truthFor(s) {

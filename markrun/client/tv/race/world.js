@@ -103,7 +103,7 @@ export function buildWorld(scene, C, opts) {
     const poly = (pts, close = true) => { g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(X(p[0]), Z(p[1])) : g.moveTo(X(p[0]), Z(p[1])))); if (close) g.closePath(); };
     g.fillStyle = '#d8d2c2'; g.fillRect(0, 0, w, h);
     // pavement speckle
-    for (let i = 0; i < 9000; i++) { g.fillStyle = rnd() < 0.5 ? '#cfc8b6' : '#e2dccd'; g.fillRect(rnd() * w, rnd() * h, 3, 3); }
+    for (let i = 0; i < 13000; i++) { g.fillStyle = rnd() < 0.5 ? '#cfc8b6' : '#e2dccd'; g.fillRect(rnd() * w, rnd() * h, 3, 3); }
     // park
     poly(parkPoly); g.fillStyle = '#66cf45'; g.fill();
     g.save(); poly(parkPoly); g.clip();
@@ -210,11 +210,21 @@ export function buildWorld(scene, C, opts) {
       for (let i = 0; i < 500; i++) { g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect(rnd() * w, rnd() * h, 2, 2); }
     }, { repeat: true, srgb: false });
     disposables.push(detail);
+    // drawn grass blades: little clumps of light and dark strokes, read close to the camera
+    const brnd = mulberry(78);
+    const blades = canvasTexture(512, 512, (g, w, h) => {
+      g.fillStyle = '#808080'; g.fillRect(0, 0, w, h); g.lineCap = 'round';
+      for (let i = 0; i < 150; i++) {
+        const x = 20 + brnd() * (w - 40), y = 30 + brnd() * (h - 50), dark = brnd() < 0.55; g.strokeStyle = dark ? 'rgba(70,70,70,0.9)' : 'rgba(190,190,190,0.9)';
+        for (let k = -1; k <= 1; k++) { g.lineWidth = 3.4; g.beginPath(); g.moveTo(x + k * 3, y); g.quadraticCurveTo(x + k * 5, y - 9, x + k * (10 + brnd() * 5), y - 13 - brnd() * 9); g.stroke(); }
+      }
+    }, { repeat: true, srgb: false, aniso: 4 });
+    disposables.push(blades);
     tmat.onBeforeCompile = (sh) => {
-      sh.uniforms.uDetail = { value: detail };
+      sh.uniforms.uDetail = { value: detail }; sh.uniforms.uBlades = { value: blades };
       Object.assign(sh.uniforms, groundU);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPos; uniform sampler2D uDetail; uniform vec3 uGrassTint; uniform float uFrost; uniform float uWet; uniform float uLitter;')
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPos; uniform sampler2D uDetail; uniform sampler2D uBlades;\nfloat vh(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }\nfloat vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(vh(i), vh(i + vec2(1, 0)), f.x), mix(vh(i + vec2(0, 1)), vh(i + vec2(1, 1)), f.x), f.y); }\nuniform vec3 uGrassTint; uniform float uFrost; uniform float uWet; uniform float uLitter;')
         .replace('#include <map_fragment>', `#include <map_fragment>
           float dd = length(vWPos - cameraPosition);
           float d1 = texture2D(uDetail, vWPos.xz / 3.0).r, d2 = texture2D(uDetail, vWPos.xz / 11.0).r;
@@ -222,6 +232,14 @@ export function buildWorld(scene, C, opts) {
           diffuseColor.rgb *= mix(1.0, 0.8 + 0.4 * mix(d2, d1, fade), 0.55);
           // theme grade (weather.js): grass tint, hoar frost, wet ground, fallen leaves
           float gm = clamp((diffuseColor.g - max(diffuseColor.r, diffuseColor.b)) * 5.0, 0.0, 1.0);
+          // hand-painted turf: soft-edged patches of cooler shade and sunlit yellow-green, plus drawn blades near the lens
+          vec2 gp = vWPos.xz + 6.0 * vec2(vn(vWPos.xz / 7.0), vn(vWPos.zx / 7.0 + 9.0));
+          float pn = 0.65 * vn(gp / 26.0) + 0.35 * vn(gp / 9.0 + 4.0);
+          vec3 turf = mix(vec3(0.44, 0.68, 0.72), vec3(0.72, 0.76, 0.62), smoothstep(0.40, 0.46, pn));
+          turf = mix(turf, vec3(1.02, 0.86, 0.6), smoothstep(0.62, 0.68, pn));
+          float bl = (texture2D(uBlades, vWPos.xz / 5.0).r - 0.502) * (1.0 - smoothstep(18.0, 60.0, dd));
+          turf *= 1.0 + 0.95 * bl;
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * turf, gm);
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * uGrassTint, gm);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.93, 0.98) * (0.86 + 0.2 * d1), gm * uFrost * (0.55 + 0.45 * d2));
           diffuseColor.rgb *= 1.0 - uWet * 0.18;
@@ -239,13 +257,23 @@ export function buildWorld(scene, C, opts) {
 
   // ---------- course path ribbon ----------
   let pathMatRef = null;
-  const pathTex = canvasTexture(256, 256, (g, w, h) => {
-    g.fillStyle = '#7f8fb0'; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 1600; i++) { g.fillStyle = rnd() < 0.5 ? 'rgba(255,255,255,0.07)' : 'rgba(30,40,70,0.08)'; g.fillRect(rnd() * w, rnd() * h, 2, 2); }
-    g.fillStyle = '#6b7a9b'; g.fillRect(0, 0, w * 0.035, h); g.fillRect(w * 0.965, 0, w * 0.035, h);
-    g.fillStyle = '#ffffff'; g.fillRect(w * 0.06, 0, w * 0.045, h); g.fillRect(w * 0.895, 0, w * 0.045, h);
-    g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(w * 0.49, 0, w * 0.02, h * 0.5);
-  }, { repeat: true });
+  // one tile = 16 m of course: warm tarmac, worn running lines, crisp edge paint and one painted route arrow
+  const prnd = mulberry(77); for (let i = 0; i < 4800; i++) rnd(); // (own dice, so the park layout stays exactly as it was)
+  const pathTex = canvasTexture(256, 1024, (g, w, h) => {
+    g.fillStyle = '#8a8e9e'; g.fillRect(0, 0, w, h);
+    for (const [x, ww] of [[0.3, 0.14], [0.7, 0.14]]) { const gr = g.createLinearGradient(w * (x - ww), 0, w * (x + ww), 0); gr.addColorStop(0, 'rgba(70,72,92,0)'); gr.addColorStop(0.5, 'rgba(70,72,92,0.2)'); gr.addColorStop(1, 'rgba(70,72,92,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); }
+    for (let i = 0; i < 5200; i++) { g.fillStyle = prnd() < 0.5 ? 'rgba(255,250,235,0.13)' : 'rgba(38,40,66,0.13)'; const q = 1 + prnd() * 1.8; g.fillRect(prnd() * w, prnd() * h, q, q * 1.6); }
+    // tar repairs and hairline cracks
+    for (const [x, y, a, b] of [[0.2, 0.2, 0.17, 0.05], [0.62, 0.72, 0.2, 0.04]]) { g.fillStyle = 'rgba(60,63,84,0.28)'; g.fillRect(w * x, h * y, w * a, h * b); }
+    g.strokeStyle = 'rgba(45,47,70,0.35)'; g.lineWidth = 1.6;
+    for (let k = 0; k < 5; k++) { let x = w * (0.15 + prnd() * 0.7), y = h * prnd() * 0.85; g.beginPath(); g.moveTo(x, y); for (let q = 0; q < 6; q++) { x += (prnd() - 0.5) * 34; y += 8 + prnd() * 18; g.lineTo(x, y); } g.stroke(); }
+    g.fillStyle = '#6d7186'; g.fillRect(0, 0, w * 0.04, h); g.fillRect(w * 0.96, 0, w * 0.04, h);
+    g.fillStyle = '#fffaf0'; g.fillRect(w * 0.06, 0, w * 0.04, h); g.fillRect(w * 0.9, 0, w * 0.04, h);
+    // route arrow (canvas top = running direction)
+    g.fillStyle = 'rgba(255,250,240,0.62)'; g.beginPath(); const cx = w / 2, cy = h * 0.46;
+    for (const [i, [x, y]] of [[0, -150], [40, -30], [40, 30], [0, -84], [-40, 30], [-40, -30]].entries()) (i ? g.lineTo : g.moveTo).call(g, cx + x, cy + y);
+    g.closePath(); g.fill();
+  }, { repeat: true, aniso: 8 });
   disposables.push(pathTex);
   {
     const geos = [];
@@ -269,7 +297,7 @@ export function buildWorld(scene, C, opts) {
       const yc = C.heightAt(pts[i][0], pts[i][1]);
       const yl = Math.max(C.heightAt(L[0], L[1]), yc - 0.05) + PATH_LIFT + rb.lift;
       const yr = Math.max(C.heightAt(R[0], R[1]), yc - 0.05) + PATH_LIFT + rb.lift;
-      if (!skirt) { pos.push(L[0], yl, L[1], R[0], yr, R[1]); uv.push(0, v / 8, 1, v / 8); }
+      if (!skirt) { pos.push(L[0], yl, L[1], R[0], yr, R[1]); uv.push(0, v / 16, 1, v / 16); }
       else {
         const d = 0.45;
         pos.push(L[0] - rx * 0.15, yl - d, L[1] - rz * 0.15, L[0], yl, L[1], R[0], yr, R[1], R[0] + rx * 0.15, yr - d, R[1] + rz * 0.15);
@@ -735,12 +763,12 @@ ${THREE.ShaderChunk.fog_fragment}
     const tuft = mergeGeometries([0, 1, 2, 3].map((i) => { const c = new THREE.ConeGeometry(0.09, 0.55, 3); c.translate(0, 0.27, 0); c.rotateZ((i - 1.5) * 0.25); c.rotateY(i * 1.7); c.translate((i - 1.5) * 0.08, 0, (i % 2) * 0.06); return c.index ? c.toNonIndexed() : c; }));
     const flower = mergeGeometries([new THREE.CylinderGeometry(0.03, 0.03, 0.35, 4).translate(0, 0.17, 0).toNonIndexed(), new THREE.IcosahedronGeometry(0.13, 0).translate(0, 0.38, 0)]);
     const tl = [], fl = [], fc = [];
-    for (let i = 0; i < 9000; i++) {
-      const sm = ribbonSamples[Math.floor(rnd() * ribbonSamples.length)]; const a = rnd() * 6.283, r = PATH_W / 2 + 1 + rnd() * 22;
+    for (let i = 0; i < 13000; i++) {
+      const sm = ribbonSamples[Math.floor(rnd() * ribbonSamples.length)]; const a = rnd() * 6.283, r = PATH_W / 2 + 0.8 + rnd() * rnd() * 24;
       const x = sm[0] + Math.cos(a) * r, z = sm[1] + Math.sin(a) * r;
       if (!inPark(x, z) || blocked(x, z, 0.5) || !clearOf(x, z, 0.2)) continue;
       const y = C.heightAt(x, z) - 0.03;
-      if (rnd() < 0.62) tl.push({ x, y, z, ry: rnd() * 6, s: 0.5 + rnd() * 0.6 });
+      if (rnd() < 0.62) tl.push({ x, y, z, ry: rnd() * 6, s: 0.6 + rnd() * 0.8 });
       else { fl.push({ x, y, z, ry: rnd() * 6, s: 0.35 + rnd() * 0.25 }); fc.push(['#ff5d8f', '#ffd93b', '#ffffff', '#b06bff', '#ff8a3d', '#57c7ff'][Math.floor(rnd() * 6)]); }
     }
     const tuftMat = toon(0x4fbf38, { name: 'tufts' }), flowerMat = toon(0xffffff, { name: 'flowers' });

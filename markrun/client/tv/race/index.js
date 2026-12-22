@@ -65,6 +65,7 @@ import { buildDressing } from './dressing.js';
 
 const PRE_ROLL = 8.5; // broadcast seconds of helicopter + start line before the gun (b runs from -PRE_ROLL)
 
+let qualityLevel = 0, qualityLocked = false; // shared by every race in this sitting (see setQuality)
 export function createRaceView(container, opts = {}) {
   const { course, park, round } = opts;
   let plan = opts.plan || null;
@@ -85,6 +86,10 @@ export function createRaceView(container, opts = {}) {
   canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block';
   if (getComputedStyle(container).position === 'static') container.style.position = 'relative';
   container.appendChild(canvas);
+  // soft lens vignette: pulls the eye to the middle and grounds the bright palette
+  const vig = document.createElement('div');
+  vig.style.cssText = 'position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse 78% 82% at 50% 46%,rgba(16,14,60,0) 58%,rgba(16,14,60,.34) 100%)';
+  container.appendChild(vig);
   const scene = new THREE.Scene();
   scene.fog = new THREE.Fog(0xcdeeff, 700, 3200);
   const camera = new THREE.PerspectiveCamera(45, 16 / 9, 0.3, 9000);
@@ -614,7 +619,7 @@ export function createRaceView(container, opts = {}) {
     mode = 'podium'; hud.setDim(true); hud.clearBanner(); introState = null; hud.titleCard(false); hud.market(false); marketT = null; paused = false; canvas.style.filter = ''; hud.photo(false);
     clearPodium();
     const order = results?.finishOrder?.length ? [...results.finishOrder].sort((a, b) => a.place - b.place) : (sim?.finishOrder || ids).map((id, i) => ({ runnerId: id, place: i + 1, officialS: sim?.byId[id].officialS ?? 0, timeText: sim ? fmtTime(sim.byId[id].officialS) : '' }));
-    podium = buildPodium(scene, C, world, runners, order, { camera, offsetX: (card ?? opts.podiumCard) !== false ? 3.2 : 0 });
+    podium = buildPodium(scene, C, world, runners, order, { camera, offsetX: (card ?? opts.podiumCard) !== false ? 5.7 : 0 });
     if ((card ?? opts.podiumCard) !== false) hud.results(order.map((o) => ({ place: o.place, nickname: pubById[o.runnerId]?.nickname || o.runnerId, colour: pubById[o.runnerId]?.colour.primary || '#888', timeText: o.timeText || fmtTime(o.officialS) })));
   }
 
@@ -622,6 +627,30 @@ export function createRaceView(container, opts = {}) {
   let last = performance.now(), raf = 0;
   let cheer = 0;
   const frameStats = { frames: 0, acc: 0, fps: 0 };
+  // Adaptive quality: if the machine can't hold a smooth picture, trade sharpness (then shadow detail) for frames.
+  // Only ever steps down, and the level is remembered for later rounds so the picture never visibly hunts.
+  const basePR = renderer.getPixelRatio();
+  const QUALITY = [{ pr: 1, sh: 2048 }, { pr: 0.8, sh: 2048 }, { pr: 0.66, sh: 1024 }, { pr: 0.5, sh: 0 }];
+  let slowSecs = 0, warmSecs = 0, slowSum = 0, trial = null;
+  function setQuality(q) {
+    qualityLevel = Math.max(0, Math.min(QUALITY.length - 1, q));
+    const Q = QUALITY[qualityLevel];
+    renderer.setPixelRatio(Math.max(0.5, basePR * Q.pr)); resize();
+    if (Q.sh) { if (sun.shadow.mapSize.x !== Q.sh) { sun.shadow.mapSize.set(Q.sh, Q.sh); sun.shadow.map?.dispose(); sun.shadow.map = null; } sun.castShadow = true; } else sun.castShadow = false;
+  }
+  function judgeFps(fps) {
+    if (opts.adaptive === false || (typeof document !== 'undefined' && document.hidden)) return;
+    if (++warmSecs <= 3) return; // shader compilation and texture uploads
+    if (trial) { // did the last step help? If not (a 30 Hz telly, or a busy processor), put the picture back and leave it alone
+      trial.n++; trial.sum += fps;
+      if (trial.n < 3) return;
+      if (trial.sum / trial.n < trial.before * 1.1) { setQuality(qualityLevel - 1); qualityLocked = true; }
+      trial = null; slowSecs = 0; slowSum = 0; return;
+    }
+    if (fps < 44) { slowSecs++; slowSum += fps; } else { slowSecs = 0; slowSum = 0; }
+    if (slowSecs >= 3 && !qualityLocked && qualityLevel < QUALITY.length - 1) { trial = { before: slowSum / slowSecs, n: 0, sum: 0 }; slowSecs = 0; slowSum = 0; warmSecs = 2; setQuality(qualityLevel + 1); }
+  }
+  if (qualityLevel && opts.adaptive !== false) setQuality(qualityLevel);
   function setFov(f) { if (Math.abs(camera.fov - f) > 0.01) { camera.fov = f; camera.updateProjectionMatrix(); } }
   function frame(dt, noRender = false) {
     wall += dt;
@@ -729,7 +758,7 @@ export function createRaceView(container, opts = {}) {
     if (disposed) return;
     raf = requestAnimationFrame(loop);
     const real = Math.max(0, (now - last) / 1000); last = now;
-    frameStats.frames++; frameStats.acc += real; if (frameStats.acc > 1) { frameStats.fps = frameStats.frames / frameStats.acc; frameStats.frames = 0; frameStats.acc = 0; }
+    frameStats.frames++; frameStats.acc += real; if (frameStats.acc > 1) { frameStats.fps = frameStats.frames / frameStats.acc; judgeFps(frameStats.fps); frameStats.frames = 0; frameStats.acc = 0; }
     advance(Math.min(MAX_CATCHUP, real) * speed);
   }
   function advance(total) {
@@ -748,7 +777,7 @@ export function createRaceView(container, opts = {}) {
     hij.dispose(); crowd.dispose(); weather.dispose(); funfair?.dispose(); dressing.dispose(); world.dispose(); hud.dispose();
     scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
     disposeRunnerGeometry(); disposeMaterialCache();
-    renderer.dispose(); renderer.forceContextLoss?.(); canvas.remove();
+    renderer.dispose(); renderer.forceContextLoss?.(); canvas.remove(); vig.remove();
   }
 
   // debug / test helpers (used by preview + screenshot harness)
@@ -776,7 +805,7 @@ export function createRaceView(container, opts = {}) {
     step(dt, render = true) { frame(dt, !render); },
     hij,
     get mode() { return mode; },
-    visual, get b() { return b; }, get shots() { return shots; }, get sim() { return sim; }, C, get director() { return director; }, renderer, scene, camera, info: () => renderer.info, fps: () => frameStats.fps,
+    visual, get b() { return b; }, get shots() { return shots; }, get sim() { return sim; }, C, get director() { return director; }, renderer, scene, camera, info: () => renderer.info, fps: () => frameStats.fps, quality: () => qualityLevel,
   };
 
   return {

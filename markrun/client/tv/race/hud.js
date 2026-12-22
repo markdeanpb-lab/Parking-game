@@ -38,7 +38,8 @@ const CSS = `
 .mr-row .mr-col{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:calc(var(--u)*.12)}
 .mr-row .mr-name{font-size:calc(var(--u)*var(--fs,1.5));line-height:1.05;white-space:nowrap;-webkit-text-stroke:calc(var(--u)*.2) var(--ink);paint-order:stroke fill}
 .mr-row .mr-sub{display:flex;align-items:center;gap:calc(var(--u)*.4);height:calc(var(--u)*1.75)}
-.mr-row .mr-gap{font-family:var(--body);font-weight:900;font-size:calc(var(--u)*1.2);color:#fff;white-space:nowrap;text-shadow:0 1px 0 var(--ink),0 0 3px var(--ink)}
+.mr-row .mr-gap{font-family:var(--body);font-weight:900;font-size:calc(var(--u)*1.2);line-height:1;color:#fff;white-space:nowrap;background:rgba(20,18,58,.74);border-radius:calc(var(--u)*.4);padding:calc(var(--u)*.22) calc(var(--u)*.5)}
+.mr-row .mr-gap:empty{display:none}
 .mr-row.lead .mr-card{outline:calc(var(--u)*.28) solid var(--yellow);outline-offset:0}
 .mr-row.backed .mr-card{box-shadow:0 calc(var(--u)*.3) 0 var(--ink),0 0 calc(var(--u)*.8) rgba(255,255,255,.55)}
 .mr-row.moved-up .mr-card{animation:mrup .8s var(--ease)}.mr-row.moved-down .mr-card{animation:mrdown .8s var(--ease)}

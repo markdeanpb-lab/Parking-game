@@ -226,7 +226,7 @@ try {
     for (let d = 1; d < nDots; d++) {
       await pa.locator('.strip .sdots i').nth(d).click();
       if (await pa.$('.side.yn.yes')) { await pa.click('.side.yn.yes'); await pa.click('[data-tray="ok"]'); if (round === 1) { console.log('  prop bet placed'); await shot(pa, '10c-phoneA-sidebet'); } }
-      if (await pa.$('.prank')) { if (round === 1) await shot(pa, '10d-phoneA-prank'); await pa.locator('.prank').nth(1).click(); pranked++; await sleep(700); }
+      if (await pa.$('.pkt')) { if (round === 1) await shot(pa, '10d-phoneA-prank'); await pa.locator('.pkt').nth(1).click(); pranked++; await sleep(700); }
     }
     if (await pa.$('.rvbtn')) await pa.click('.rvbtn');
     await pa.waitForSelector('#holdlock');

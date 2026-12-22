@@ -38,7 +38,7 @@ export function crowdStyleFor(vis) {
 function palette(vis) {
   const P = {
     sky: [0x2f8cff, 0x8fd3ff, 0xe9f8ff], fog: [0xcdeeff, 700, 3200], hemi: [0xdff0ff, 0x8fc070, 1.45], sun: [0xfff3dd, 2.3], sunDir: [-0.45, 0.82, 0.38],
-    grass: [1, 1, 1], frost: 0, wet: 0, litter: 0, crowns: null, tuft: 0x4fbf38, far: [0xc9d6a0, 0xd0d5b5], hills: null, cloud: [0xffffff, 0x6a88b0, 0.35],
+    grass: [1, 1, 1], frost: 0, wet: 0, litter: 0, crowns: null, tuft: 0x43a636, far: [0xc9d6a0, 0xd0d5b5], hills: null, cloud: [0xffffff, 0x6a88b0, 0.35],
     particles: null, breath: false, puddles: false, sunDisc: false, heat: false, wind: 0.08, path: 0xffffff, cloudScale: 1,
   };
   switch (vis.season) {
@@ -48,12 +48,12 @@ function palette(vis) {
       break;
     case 'summer':
       Object.assign(P, { sky: [0x1a78ff, 0x6cc4ff, 0xfff1d6], fog: [0xfff0d8, 800, 3600], hemi: [0xfff4dc, 0x9ac060, 1.5], sun: [0xffe9b8, 2.75], sunDir: [-0.35, 0.9, 0.3],
-        grass: [1.06, 1.0, 0.72], crowns: [0x2fa83c, 0x3cb44b, 0x52c241, 0x6fcb3a, 0x2c9a44], tuft: 0x8cc23a, sunDisc: true, heat: true });
+        grass: [1.06, 1.0, 0.72], crowns: [0x2fa83c, 0x3cb44b, 0x52c241, 0x6fcb3a, 0x2c9a44], tuft: 0x5fae30, sunDisc: true, heat: true });
       break;
     case 'autumn':
       Object.assign(P, { sky: [0x3f86d6, 0x9fd0ee, 0xfbead2], fog: [0xf3e2c8, 520, 2800], hemi: [0xfff0dc, 0x9a8a50, 1.4], sun: [0xffd9a0, 2.1], sunDir: [-0.65, 0.5, 0.42],
-        grass: [1.05, 0.93, 0.62], litter: 0.75, crowns: [0xe86a1f, 0xf2a127, 0xd8452b, 0xe9c23a, 0x7aa83a, 0xc4561f], tuft: 0xa8a83a, far: [0xd8cfa0, 0xdcd3ac],
-        particles: { kind: 2, n: 380, vel: [0.6, -1.1, 0.3], sway: 0.9, size: 0.34, cols: [0xe86a1f, 0xf2a127, 0xd8452b, 0xe9c23a] } });
+        grass: [1.05, 0.93, 0.62], litter: 0.75, crowns: [0xe86a1f, 0xf2a127, 0xd8452b, 0xe9c23a, 0x7aa83a, 0xc4561f], tuft: 0x6f9a34, far: [0xd8cfa0, 0xdcd3ac],
+        particles: { kind: 2, n: 240, vel: [0.6, -1.1, 0.3], sway: 0.9, size: 0.27, cols: [0xe86a1f, 0xf2a127, 0xd8452b, 0xe9c23a] } });
       break;
     default: // spring
       Object.assign(P, { crowns: [0x3cb44b, 0x4cc552, 0x63c94a, 0x7fd14a, 0xffb6d5, 0xffd1e4, 0xfff0f6],
@@ -162,7 +162,10 @@ export function buildWeather({ scene, world, hemi, sun, sunDir, C, visual }) {
           vec2 q = vUv - 0.5; vec3 c = vC < 0.25 ? uC0 : vC < 0.5 ? uC1 : vC < 0.75 ? uC2 : uC3; float a;
           if (vK < 0.5) { a = (1.0 - smoothstep(0.15, 0.5, abs(q.x))) * 0.32 * (1.0 - smoothstep(0.3, 0.5, abs(q.y))); }
           else if (vK > 2.5) { float x = q.x - 0.22 * sin(vUv.y * 13.0 + uTime * 5.0 + vC * 9.0); a = (1.0 - smoothstep(0.05, 0.13, abs(x))) * sin(vUv.y * 3.1416) * 0.2; c = vec3(1.0, 0.98, 0.9); }
-          else { float r = length(q * vec2(1.0, 1.0 + 0.4 * step(1.5, vK))); if (r > 0.5) discard; a = 1.0; if (r > 0.38) c *= 0.55; }
+          else { // petal / leaf: a pointed almond with an ink edge and, on leaves, a midrib
+            float w = 0.40 * (1.0 - 4.0 * q.x * q.x) * (1.0 + 0.5 * q.x); float d = abs(q.y) - w; if (d > 0.0) discard;
+            a = 1.0; float lf = step(1.5, vK); if (d > -0.09) c *= mix(0.82, 0.5, lf); else if (lf > 0.5 && abs(q.y) < 0.035) c *= 0.68;
+          }
           if (a * vA < 0.02) discard;
           gl_FragColor = vec4(c, a * vA);
           #include <colorspace_fragment>
