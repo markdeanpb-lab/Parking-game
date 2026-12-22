@@ -1,3 +1,4 @@
 dist-web/
 data/voices/
 tools/.cache/
+tests/out/
