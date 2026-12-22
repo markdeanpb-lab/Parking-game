@@ -59,6 +59,7 @@ const CSS = `
 .mr-hud.mr-quiet .mr-banner{opacity:0}
 body.callui .mr-banner,body.callui .mr-top{opacity:0}
 body.callui .mr-map{opacity:.35}
+.mr-gag .mr-map{opacity:0}
 .mr-banner{position:absolute;left:50%;bottom:20%;transform:translate(-50%,0) scale(0);text-align:center;white-space:nowrap;transition:transform var(--fast) var(--ease)}
 .mr-banner.on{transform:translate(-50%,0) scale(1)}
 .mr-banner .mr-b1{display:inline-block;box-shadow:var(--drop);padding:calc(var(--u)*.1) calc(var(--u)*2);font-size:calc(var(--u)*3.4);line-height:1.1;background:var(--pink);border:var(--ol) solid var(--ink);border-radius:calc(var(--u)*1.1);transform:skewX(var(--sk)) rotate(-2deg)}

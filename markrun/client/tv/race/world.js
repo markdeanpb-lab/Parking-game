@@ -60,7 +60,7 @@ export function buildWorld(scene, C, opts) {
   const PX = 1.7; // px per metre
   // instanced props that can be cleared from an area later (e.g. the fairground strip once a plan with diversions loads)
   const registry = [];
-  function registerInstanced(im, list, occluder = false) { registry.push({ im, list, occluder }); }
+  function registerInstanced(im, list, occluder = false) { registry.push({ im, list, occluder }); } // occluder: true = tree, 'prop' = pram, dog, picnic basket
   // camera cut-away: tree instances standing between the camera and its subject are hidden (scaled to zero)
   const hiddenOcc = new Set(); const tmpM = new THREE.Matrix4();
   function setOcclusionCorridor(cam, target, radius = 5) {
@@ -76,8 +76,8 @@ export function buildWorld(scene, C, opts) {
           if (u > 0.02 && u < 1) {
             const px = ax + vx * u - t.x, pz = az + vz * u - t.z;
             // keep trees right next to the subject (within ~6 m) so the framing still has context
-            const nearSubject = (1 - u) * Math.sqrt(L2) < 6;
-            hide = !nearSubject && px * px + pz * pz < (radius * (t.s || 1)) ** 2;
+            const prop = e.occluder === 'prop', nearSubject = (1 - u) * Math.sqrt(L2) < (prop ? 2 : 6);
+            hide = !nearSubject && px * px + pz * pz < (prop ? 1.3 + 1.6 * u : radius * (t.s || 1)) ** 2;
           }
         }
         const key = e.im.id * 100000 + i;
@@ -681,7 +681,7 @@ ${THREE.ShaderChunk.fog_fragment}
   // crowd zones (the crowd module fills these)
   const crowdZones = [];
   const zone = (m0, m1, side, depth, density, spacing = 1.35) => crowdZones.push({ m0, m1, side, off: PATH_W / 2 + 3.0, depth, density, spacing });
-  zone(fm - 58, fm + 12, 1, 6, 1); zone(fm - 58, fm + 12, -1, 6, 1);
+  zone(fm - 96, fm + 12, 1, 5, 1); zone(fm - 96, fm + 12, -1, 5, 1); // five deep up both sides of the home straight
   zone(-2, 38, 1, 5, 0.9); zone(-2, 38, -1, 5, 0.9);
   zone(1940, 2010, 1, 4, 0.7); zone(1960, 2010, -1, 3, 0.6); // top of the hill
   zone(hillM - 10, hillM + 40, -1, 3, 0.55);

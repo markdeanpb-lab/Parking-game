@@ -84,7 +84,7 @@ export const PALETTE = [
   { primary: '#2f5bea', secondary: '#ffffff', name: 'Royal Blue' },
   { primary: '#8b5cf6', secondary: '#fef08a', name: 'Violet' },
   { primary: '#ff4fa3', secondary: '#1a1a1a', name: 'Bubblegum' },
-  { primary: '#8d5524', secondary: '#ffd166', name: 'Toffee' },
+  { primary: '#0e8a9e', secondary: '#ffd166', name: 'Petrol' },
   { primary: '#1f2937', secondary: '#ff3b3b', name: 'Midnight' },
   { primary: '#f5f5f5', secondary: '#e63946', name: 'Snow White' },
   { primary: '#a3e635', secondary: '#6b21a8', name: 'Highlighter' },

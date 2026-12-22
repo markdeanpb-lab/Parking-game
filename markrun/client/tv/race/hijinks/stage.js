@@ -50,6 +50,8 @@ export function body(rig, { y = 0, rx = 0, ry = 0, rz = 0, piv = 0.95, sx = 1, s
   rig.body.position.set(dx, free + y, dz).sub(_v.set(0, free * sy, 0).applyQuaternion(_q));
 }
 
+// the lanes a gag plays in (metres from the crown, camera side +): well apart, so neither hides the other at the pass
+export const LA = 0.75, LO = -1.65;
 export function makeStage(k, h, { T, B, D }) {
   const bag = new Bag(k.scene), root = bag.group(), at = h.atBroadcastS, undo = [];
   const A = k.runner(h.who), R = h.other ? k.runner(h.other) : null;
@@ -64,10 +66,10 @@ export function makeStage(k, h, { T, B, D }) {
     begin(u) {
       for (const g of [S.a, S.r]) if (g) { g.body.scale.set(1, 1, 1); g.body.position.set(0, 0, 0); }
       S.u = u; S.f = S.fr(u); S.o = R ? S.fr(u, h.other) : null; S.yaw = Math.atan2(S.f.fwd.x, S.f.fwd.z);
-      const w = env(u, -T, D, 0.8), [la, lo] = S.lane || (R ? [0.75, -0.85] : [0.3, 0]);
+      const w = env(u, -T, D, 0.8), [la, lo] = S.lane || (R ? [LA, LO] : [LA, 0]);
       const shift = (id, f, lat) => { const p = k.runner(id).root.position; p.addScaledVector(f.right, (lat * S.side - f.s.lat) * w); p.y = k.C.heightAt(p.x, p.z) + 0.16; };
       shift(h.who, S.f, la); if (R) shift(h.other, S.o, lo);
-      for (const id of k.ids) if (id !== h.who && id !== h.other) { const f = S.fr(u, id); if (Math.abs(f.s.m - S.f.s.m) < 6) shift(id, f, -2.7); } // everyone else gives them room
+      for (const id of k.ids) if (id !== h.who && id !== h.other) { const f = S.fr(u, id); if (Math.abs(f.s.m - S.f.s.m) < 6) shift(id, f, -3.3); } // everyone else gives them room
       S.P = A.root.position.clone(); S.Q = R ? R.root.position.clone() : S.P;
     },
     face(e, who = A) { who?.hold?.(e); },
@@ -78,11 +80,13 @@ export function makeStage(k, h, { T, B, D }) {
     add(o, parent = root) { parent.add(o); if (parent !== root) undo.push(() => parent.remove(o)); return o; },
     // ---- effects ----
     // a comic impact: spiky flash with (at most) one word in it
-    bang(text = '', { bg = '#ffd23f', size = 1.5, dur = 0.65 } = {}) {
-      const s = sprite(bag, bubbleTexture(bag, text, { burst: true, w: 512, h: 400, size: 116, bg }), size, 1.28); root.add(s); s.visible = false;
+    bang(text = '', { bg = '#ffd23f', size = 1.5, dur = 0.7 } = {}) {
+      // (as wide as its word; drawn over the finished picture, so the lens never softens it)
+      const w = text ? Math.max(460, text.length * 92 + 190) : 512; if (text) size *= 1.3;
+      const s = sprite(bag, bubbleTexture(bag, text, { burst: true, w, h: 400, size: 122, bg }), size, w / 400), home = k.over || root; home.add(s); undo.push(() => home.remove(s)); s.visible = false; s.userData.txt = !!text;
       const cr = V(), q = V();
       // (it goes off beside the action, on the side he's come from: never over a face, a name tag or the gag itself)
-      return (t, p) => { s.visible = t >= 0 && t < dur; if (!s.visible) return; s.position.copy(p); if (text) { cr.setFromMatrixColumn(k.camera.matrixWorld, 0); q.copy(S.f.fwd); const sd = cr.dot(q) > 0 ? -1 : 1; s.position.addScaledVector(cr, sd * (1.35 + size * 0.45)).add(V(0, -0.55, 0)); s.position.addScaledVector(q.copy(k.camera.position).sub(p).normalize(), 0.6); } popScale(s, t, 0, 0.16); s.material.rotation = 0.12 * spring(t, 26, 6); s.material.opacity = 1 - smooth(dur - 0.15, dur, t); };
+      return (t, p) => { s.visible = t >= 0 && t < dur; if (!s.visible) return; s.position.copy(p); if (text) { cr.setFromMatrixColumn(k.camera.matrixWorld, 0); q.copy(S.f.fwd); const sd = cr.dot(q) > 0 ? -1 : 1; s.position.addScaledVector(cr, sd * (1.3 + size * 0.42 * (w / 512))).add(V(0, -0.55, 0)); s.position.addScaledVector(q.copy(k.camera.position).sub(p).normalize(), 0.6); } popScale(s, t, 0, 0.16); s.material.rotation = 0.12 * spring(t, 26, 6); s.material.opacity = 1 - smooth(dur - 0.15, dur, t); };
     },
     // n bits thrown from a point under gravity; they bounce once and shrink away
     burst({ n = 14, colour = '#ffffff', geo = null, v = 3, up = 4, g = 9, life = 1.2, size = 0.14, fwd = 0, floor = true, spin = 9 } = {}) {

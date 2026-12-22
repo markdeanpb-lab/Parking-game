@@ -64,6 +64,8 @@ import { outlineUniforms, disposeMaterialCache, toon, mesh, canvasTexture } from
 import { buildPodium } from './podium.js';
 import { buildDressing } from './dressing.js';
 import { createPost } from './post.js';
+import { createDamage, damageAt, guestGoose } from './damage.js';
+import { createTape } from './tape.js';
 import { createGapLine } from './gapline.js';
 
 const PRE_ROLL = 8.5; // broadcast seconds of helicopter + start line before the gun (b runs from -PRE_ROLL)
@@ -133,7 +135,8 @@ export function createRaceView(container, opts = {}) {
   const hud = createHud(container, { runners: runnersPub, backedBy, players, course, park, C });
   let podium = null;
   // live hijinks (hijinks/index.js): plan.hijinks played ON the running race (props + animation only; nothing pauses)
-  const hij = createHijinks({ scene, camera, C, world, runners, pubById, container, getPlan: () => plan, getSim: () => sim, getPlayers: () => players, getShot: () => director?.shot, getShots: () => shots,
+  const burstP = new THREE.Vector3(), burstD = new THREE.Vector3(), over = new THREE.Scene(); // (drawn over the finished picture)
+  const hij = createHijinks({ scene, over, camera, C, world, runners, pubById, container, getPlan: () => plan, getSim: () => sim, getPlayers: () => players, getShot: () => director?.shot, getShots: () => shots,
     emit: (e) => { try { raceCb?.onEvent?.(e); } catch (err) { console.error(err); } } });
 
   // ---------- plan-dependent parts (rebuilt by loadPlan) ----------
@@ -173,7 +176,7 @@ export function createRaceView(container, opts = {}) {
   let raceCb = null, introState = null, freeze = 0, photoDone = false, raceDone = false;
   // finish set-piece: slow motion on the line (all runners equally), then an instant replay, then the winner stamp
   let replay = null, replayDone = false, curSlow = 1, freeze0 = 1, photoVerdict = false, maskKind = '';
-  const SLOW = 0.35, REPLAY_S = 3.2;
+  const SLOW = 0.35, REPLAY_S = 4.4, STAMP_S = 3.0;
   let evIdx = 0, countdownIdx = 0; const stung = new Set(), STING_IN = 0.36;
   let titleShown = false, hudDt = 0;
   let speed = Math.max(0.05, Number(opts.speed) || 1);
@@ -206,8 +209,13 @@ export function createRaceView(container, opts = {}) {
   placeAtStart();
   setupPlan(plan);
 
+  const closeWin = () => sim.finishOrder.length > 1 && sim.byId[sim.finishOrder[1]].officialS - sim.byId[sim.finishOrder[0]].officialS < 1.5;
   const celebrateFor = (place, n) => (place === 1 ? 'jump' : place === 2 ? 'fist' : place === 3 ? 'fist' : place === n ? 'collapse' : 'kneel');
+  const damage = Object.fromEntries(ids.map((id) => [id, createDamage(runners[id])])); let dmgKey = '';
+  function wearDamage(bb) { const q = damageAt(plan?.hijinks, bb), k = JSON.stringify(q); if (k !== dmgKey) { dmgKey = k; for (const id of ids) damage[id].set(q[id] || []); } for (const id of ids) damage[id].update(wall); }
+  const tape = createTape(scene, world.anchors.finish, C);
   function applyRace(bb, dt) {
+    wearDamage(bb);
     if (Math.abs(bb - (applyRace.b ?? bb)) > 0.06 && sim.jumps.some((j) => (applyRace.b < j.b + 0.01) !== (bb < j.b + 0.01))) for (const id of ids) { const s = sim.stateAt(bb).byId[id]; runners[id].root.rotation.y = Math.atan2(s.tx, s.tz); } // (a jump: already facing the right way)
     applyRace.b = bb;
     const st = sim.stateAt(Math.max(0, bb));
@@ -218,7 +226,7 @@ export function createRaceView(container, opts = {}) {
       r.root.position.set(s.x, s.y, s.z);
       // face along motion (smoothed with heading)
       // celebrating finishers turn round to face the finish line / crowd
-      const yaw = Math.atan2(s.tx, s.tz) + (s.finished && s.post > 2.4 && !(s.place > 3 && s.post < 4) ? Math.PI * (s.place % 2 ? 1 : -1) * 0.92 : 0);
+      const yaw = Math.atan2(s.tx, s.tz);
       let cur = r.root.rotation.y; let d = yaw - cur; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
       r.root.rotation.y = cur + d * Math.min(1, dt * 10);
       const p = { speed: s.vRace, rate: st.rate * curSlow, slope: s.slope };
@@ -227,7 +235,7 @@ export function createRaceView(container, opts = {}) {
       if (d0) r.setProp('floss', s.m > d0.toM - 20 ? Math.max(0.25, 1 - (s.m - d0.toM) / 3500) : 0);
       if (s.finished) {
         const pl = s.place;
-        if (s.post < 1.6) { r.set('run'); p.speed = 3; p.rate = 1.2; }
+        if (s.post < (pl === 1 ? 0.22 : 0.7)) { r.set('run'); p.speed = 3; p.rate = 1.2; if (pl === 1) p[sim.photoFinish || closeWin() ? 'dip' : 'arms'] = 1; }
         else if (pl > 3 && s.post < 4) { r.set('trudge'); }
         else r.set('celebrate', celebrateFor(pl, n));
         r.setPop(null);
@@ -239,10 +247,12 @@ export function createRaceView(container, opts = {}) {
       } else {
         r.set('run'); r.setPop(null);
         const geo = C.geoOf(s.m);
+        if (s.place === 1 && s.m > 4980) { const q = Math.max(0, Math.min(1, (s.m - 4988) / 6)); if (sim.photoFinish || closeWin()) p.dip = Math.max(0, Math.min(1, (s.m - 4997) / 2.4)); else p.arms = q; } else if (s.m > 4996 && sim.photoFinish) p.dip = 1;
         p.effort = s.m > 4300 ? 0.4 + (s.m - 4300) / 700 * 0.5 : (geo > 1700 && geo < 2060) ? 0.7 : 0.1;
       }
       r.update(dt * curSlow, p);
     }
+    tape.update(bb - sim.firstFinishB, runners[sim.finishOrder[0]].root);
   }
 
   // ---------- name tags / HUD state ----------
@@ -268,7 +278,7 @@ export function createRaceView(container, opts = {}) {
     for (const id of ids) {
       const r = runners[id];
       proj.set(r.root.position.x, r.root.position.y + r.height + (r.popping ? 1.4 : 0.5), r.root.position.z); // above any emote bubble
-      if (hjIds.has(id)) proj.y = Math.max(proj.y, headY(r) + 1.45); // (a flying runner takes his name up with him)
+      if (hjIds.has(id)) proj.y = Math.max(proj.y, headY(r) + 1.45 + (hij.tagUp?.(b, id) || 0)); // (a flying runner takes his name up with him)
       const dist = proj.distanceTo(camera.position);
       proj.project(camera);
       const pxTall = (r.height / Math.max(0.1, dist)) * focal;
@@ -281,7 +291,7 @@ export function createRaceView(container, opts = {}) {
       const bigEnough = pxTall > h * (S0?.on ? 0.07 : 0.09) || hj || wideShot; // (the establishing wide: position badges)
       const sx = (proj.x * 0.5 + 0.5) * w, sy = (-proj.y * 0.5 + 0.5) * h;
       const close = pxTall > h * 0.55; // close-up: a small tag above the head instead of none
-      tags.push({ id, x: sx, y: sy - 4, want: showTags && track && onScreen && bigEnough, hard: !showTags || !track || !onScreen, hj, pos: st ? st.order.indexOf(id) + 1 : 0, px: pxTall,
+      tags.push({ id, x: sx, y: sy - 4, want: showTags && track && onScreen && bigEnough, hard: !showTags || !track || !onScreen, hj, pos: st && !(secret() && sim.finishOrder.indexOf(id) < 2) ? st.order.indexOf(id) + 1 : 0, px: pxTall,
         scale: close ? 0.72 : THREE.MathUtils.clamp(0.75 + pxTall / h * 0.6, 0.8, 1.05), dist, mini: false,
         body: { l: sx - pxTall * 0.24, r: sx + pxTall * 0.24, t: sy, b: sy + pxTall * 1.05 } });
     }
@@ -354,8 +364,11 @@ export function createRaceView(container, opts = {}) {
       // before the gun: no positions yet, so no tower rows
       return { tags, raceS: 0, leaderM: 0, map: false, order: ids.map((id) => ({ id, hidden: true, gapText: '' })) };
     }
-    const order = st.order.map((id, i) => {
+    // (a photo finish stays a secret until the verdict: the bar holds the order they came in, both marked "?")
+    const tbc = secret() ? sim.finishOrder.slice(0, 2) : [], shown = tbc.length ? sim.stateAt(sim.firstFinishB - 0.05).order : st.order;
+    const order = shown.map((id, i) => {
       const r = st.byId[id];
+      if (tbc.includes(id)) return { id, gapText: 'PHOTO', posHtml: '?', finished: false, hidden: false };
       let gapText = r.gapText === 'LEADER' ? '' : r.gapText; // seconds behind the leader
       if (r.finished && sim.photoFinish && id === sim.finishOrder[1] && /^\+0(\.0)?s$/.test(gapText || '')) gapText = 'PHOTO';
       return { id, gapText, finished: r.finished, hidden: false };
@@ -367,7 +380,7 @@ export function createRaceView(container, opts = {}) {
   }
 
   // picture-in-picture course map: through the race, not in the finish set-piece / replays / freeze-frames
-  function mapOn() { const t = director?.shot?.type; return mode === 'race' && b > 0.5 && !replay && freeze <= 0 && marketT == null && !['finishcam', 'linecam', 'placecam', 'celebrate'].includes(t) && !(sim && b > sim.firstFinishB); }
+  function mapOn() { const t = director?.shot?.type; return mode === 'race' && b > 0.5 && !replay && freeze <= 0 && marketT == null && !['finishcam', 'finishrun', 'winface', 'linecam', 'placecam', 'celebrate'].includes(t) && !(sim && b > sim.firstFinishB); }
 
 
   // ---------- spatial backer rings (ground halo in each backing player's colour) ----------
@@ -412,6 +425,7 @@ export function createRaceView(container, opts = {}) {
   // bunting (and the picket fences: they'd fill the low side-on line cameras' foreground)
   function setBunting(on) { const T = world.theme; for (const o of [T.flags, T.poles, T.rope, T.fences]) if (o) o.visible = on; }
   // the photo-finish camera stands on the park side of the line
+  const secret = () => freeze > 0 && !photoVerdict;
   let _ps = 0; function photoSide() { if (!_ps) { const f = world.anchors.finish; _ps = world.inPark(f.x + f.rx * 16, f.z + f.rz * 16) ? 1 : -1; } return _ps; }
 
   // ---------- shadows follow the action ----------
@@ -496,7 +510,7 @@ export function createRaceView(container, opts = {}) {
     raceCb = { onEvent, onDone };
     placeAtStart('idle');
     director.reset();
-    hij.reset();
+    hij.reset(); dmgKey = ''; wearDamage(-1);
   }
   const countdowns = [[-3, '3'], [-2, '2'], [-1, '1'], [0, 'GO!']];
   // short stingers (UI_SPEC: <= 1.5 s, upper third, one at a time)
@@ -524,6 +538,7 @@ export function createRaceView(container, opts = {}) {
       default: return null;
     }
   }
+  let hitHold = 0;
   function stepRace(dt) {
     if (freeze > 0) {
       freeze -= dt;
@@ -537,9 +552,11 @@ export function createRaceView(container, opts = {}) {
       return;
     }
     if (replay) { stepReplay(dt); return; }
+    if (hitHold > 0) { hitHold -= dt; return; }
     const prev = b;
     curSlow = slowFactor(b);
     b = b + dt * curSlow;
+    { const t = hij.hitIn(prev, b); if (t != null) { b = t; hitHold = 0.085; } } // (a few frames of stillness on the impact)
     // a stinger wipe covers the picture as the edit jumps (hud.stinger is fully closed STING_IN after it starts)
     for (const j of sim.jumps) if (j.end > j.b && !stung.has(j.b) && b >= j.b - STING_IN * curSlow && b < j.b) {
       stung.add(j.b); hud.stinger(`${(Math.min(5000, sim.stateAt(j.end + 0.01).leader.m) / 1000).toFixed(1)} KM`); raceCb?.onEvent?.({ kind: 'sfx', name: 'wipe', gain: 0.55 });
@@ -591,15 +608,16 @@ export function createRaceView(container, opts = {}) {
   function startReplay() {
     if (replayDone || opts.finishReplay === false) { replayDone = true; afterReplay(); return; }
     const win = sim.byId[sim.finishOrder[0]];
-    const b0 = Math.max(0, raceToBroadcast(plan.timeMap, timeAtDistance(win.progress, 5000 - 60)));
-    replay = { t: 0, b0, b1: sim.firstFinishB + 0.6, resume: b };
+    const b0 = Math.max(0, raceToBroadcast(plan.timeMap, timeAtDistance(win.progress, 5000 - 11)));
+    replay = { t: 0, b0, b1: sim.firstFinishB + 0.75, resume: b };
     hud.replay(true);
   }
   function stepReplay(dt) {
     replay.t += dt;
-    if (replay.t >= REPLAY_S) { replay = null; replayDone = true; hud.replay(false); director.reset(true); afterReplay(); }
+    if (!replay.stamped && replay.t >= STAMP_S) { replay.stamped = true; afterReplay(); } // (the stamp lands while he is still on the screen)
+    if (replay.t >= REPLAY_S) { replay = null; replayDone = true; hud.replay(false); director.reset(true); }
   }
-  function replayB() { const u = Math.min(1, replay.t / REPLAY_S); return replay.b0 + (replay.b1 - replay.b0) * (1 - Math.pow(1 - u, 1.7)); }
+  function replayB() { const u = Math.min(1, replay.t / REPLAY_S); return replay.b0 + (replay.b1 - replay.b0) * (1 - Math.pow(1 - u, 1.25)); }
   function afterReplay() {
     const winnerId = sim.finishOrder[0];
     const info = { kind: 'winner_replay_done', winnerId, photoFinish: !!sim.photoFinish, broadcastS: b };
@@ -666,7 +684,9 @@ export function createRaceView(container, opts = {}) {
     mode = 'podium'; hij.reset?.(); hud.setDim(true); hud.clearBanner(); introState = null; hud.titleCard(false); hud.market(false); marketT = null; paused = false; canvas.style.filter = ''; hud.photo(false);
     clearPodium();
     const order = results?.finishOrder?.length ? [...results.finishOrder].sort((a, b) => a.place - b.place) : (sim?.finishOrder || ids).map((id, i) => ({ runnerId: id, place: i + 1, officialS: sim?.byId[id].officialS ?? 0, timeText: sim ? fmtTime(sim.byId[id].officialS) : '' }));
-    podium = buildPodium(scene, C, world, runners, order, { camera, offsetX: opts.podiumOffset ?? 3.9 });
+    dmgKey = ''; wearDamage(1e9);
+    const stolen = (plan?.hijinks || []).find((h) => h.kind === 'goose_chase');
+    podium = buildPodium(scene, C, world, runners, order, { camera, offsetX: opts.podiumOffset ?? 3.9, guest: stolen ? guestGoose(pubById[stolen.who]?.colour.secondary || '#13315c') : null });
     if ((card ?? opts.podiumCard) !== false) hud.results(order.map((o) => ({ place: o.place, nickname: pubById[o.runnerId]?.nickname || o.runnerId, colour: pubById[o.runnerId]?.colour.primary || '#888', timeText: o.timeText || fmtTime(o.officialS) })));
   }
 
@@ -715,9 +735,9 @@ export function createRaceView(container, opts = {}) {
     const fov = camera.fov;
     let f = 20, range = 4, dof = 0.35, near = 0.5;
     if (mode === 'race' && director) {
-      const sh = director.shot, tgt = replay || freeze > 0 ? null : (sh?.ids || []).map((id) => runners[id]?.root.position).filter(Boolean);
+      const sh = director.shot, tgt = replay ? [runners[sim.finishOrder[0]].root.position] : freeze > 0 ? null : (sh?.ids || []).map((id) => runners[id]?.root.position).filter(Boolean);
       const ds = (tgt?.length ? tgt : [director.cam.look]).map((p) => camera.position.distanceTo(p)).sort((x, y) => x - y);
-      const lk = camera.position.distanceTo(director.cam.look);
+      const lk = replay ? ds[0] : camera.position.distanceTo(director.cam.look);
       let inShot = ds.filter((d) => Math.abs(d - lk) < 18); if (!inShot.length && tgt?.length) inShot = [ds.reduce((m, d) => (Math.abs(d - lk) < Math.abs(m - lk) ? d : m))];
       const lo = inShot[0] ?? lk, hi = inShot.at(-1) ?? lk;
       f = (lo + hi) / 2; range = (hi - lo) / 2 + 3 + f * 0.05;
@@ -741,7 +761,7 @@ export function createRaceView(container, opts = {}) {
       if (mode === 'intro') advanceIntro(dt);
       if (mode === 'race') stepRace(dt);
     }
-    const ddt = paused ? 0 : dt;
+    const ddt = paused || hitHold > 0 ? 0 : dt;
     if (mode === 'race') {
       if (freeze > 0) {
         // photo-finish freeze-frame: side-on at the line
@@ -753,17 +773,17 @@ export function createRaceView(container, opts = {}) {
         const back = Math.min(7, Math.max(0.8, 5000 - s2.m)); // metres the runner-up still has to go
         const midA = -back / 2 + 0.3, Ls = photoSide();
         const fitH = Math.max(3.6, (back + 4.5) / 1.78);
-        const camD = 11;
-        camera.position.set(f.x + f.rx * camD * Ls + f.tx * midA, f.y + 2.3, f.z + f.rz * camD * Ls + f.tz * midA);
-        camera.lookAt(f.x + f.tx * midA, f.y + 1.15, f.z + f.tz * midA); setFov(THREE.MathUtils.radToDeg(2 * Math.atan(fitH / (2 * camD))));
+        const side = 7.6, ah = midA + 7.2, camD = Math.hypot(side, 7.2); // (three-quarter front and up a step: both straining faces, one beside the other)
+        camera.position.set(f.x + f.rx * side * Ls + f.tx * ah, f.y + 2.7, f.z + f.rz * side * Ls + f.tz * ah);
+        camera.lookAt(f.x + f.tx * midA, f.y + 0.95, f.z + f.tz * midA); setFov(THREE.MathUtils.radToDeg(2 * Math.atan(Math.max(4.1, fitH) / (2 * camD))));
         camera.updateMatrixWorld();
         const a = new THREE.Vector3(f.x + f.rx * 3, f.y + 0.05, f.z + f.rz * 3).project(camera), c = new THREE.Vector3(f.x - f.rx * 3, f.y + 0.05, f.z - f.rz * 3).project(camera);
         hud.photoLine([(a.x * 0.5 + 0.5) * canvas.clientWidth, (-a.y * 0.5 + 0.5) * canvas.clientHeight], [(c.x * 0.5 + 0.5) * canvas.clientWidth, (-c.y * 0.5 + 0.5) * canvas.clientHeight]);
       } else if (replay) {
-        // REPLAY: low head-on telephoto from beyond the line, re-evaluated from the sim
+        // REPLAY: down on the tarmac behind the tape, looking up at him as he hits it, re-evaluated from the sim
         const f = world.anchors.finish, rb = replayB(), w = sim.stateAt(rb).byId[sim.finishOrder[0]];
-        camera.position.set(f.x + f.tx * 30 + f.rx * 2.2, f.y + 1.1, f.z + f.tz * 30 + f.rz * 2.2);
-        camera.lookAt(w.x, w.y + 1.0, w.z); setFov(13);
+        camera.position.set(f.x + f.tx * 10 + f.rx * 2.6 * photoSide(), f.y + 0.6, f.z + f.tz * 10 + f.rz * 2.6 * photoSide());
+        camera.lookAt(w.x, w.y + 1.6, w.z); setFov(THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(2 * Math.atan(2.25 / Math.hypot(camera.position.x - w.x, camera.position.z - w.z))), 12, 42));
       } else if (paused && marketT != null) {
         // HALFWAY MARKET: freeze-frame of the race, slow orbit around the leaders
         marketT += dt;
@@ -784,26 +804,26 @@ export function createRaceView(container, opts = {}) {
       const occ = freeze <= 0 && marketT == null && TRACK_SHOTS.has(director.shot?.type);
       // the side-on place and close-finish line cameras look across the line, the gantry back through it: the arch's
       // legs would fill their frames; the bunting and fences hang across the side-on lines of sight
-      const onLine = ['linecam', 'placecam'].includes(director.shot?.type) && !replay;
+      const onLine = ['linecam', 'placecam', 'finishrun'].includes(director.shot?.type) && !replay;
       if (freeze <= 0) { // (freeze ends slightly negative: "!freeze" would be false for good after a photo finish)
         world.anchors.finishArch.visible = !((onLine || director.shot?.cam?.name === 'gantry') && !replay); setBunting(!onLine); }
       world.setOcclusionCorridor(occ ? camera.position : null, occ ? director.cam.look : null);
       // keep spectators out of the sightline: the camera->subject corridor of tracking shots, and the near side of
       // the line for the side-on place / photo cameras
       const stype = director.shot?.type;
-      const kind = freeze > 0 || stype === 'linecam' ? `photo${photoSide()}` : replay ? '' : stype === 'placecam' ? `place${director.shot.fside || 0}` : TRACK_SHOTS.has(stype) ? 'corridor' : '';
+      const kind = freeze > 0 || stype === 'linecam' || stype === 'finishrun' ? `photo${photoSide()}` : replay ? '' : stype === 'placecam' ? `place${director.shot.fside || 0}` : TRACK_SHOTS.has(stype) ? 'corridor' : '';
       if (kind !== maskKind) {
         maskKind = kind;
         const f = world.anchors.finish;
         if (kind.startsWith('photo') || kind.startsWith('place')) {
           const sd = kind.startsWith('photo') ? photoSide() : director.shot.fside || 1;
-          crowd.setMask((x, z) => { const lat = ((x - f.x) * f.rx + (z - f.z) * f.rz) * sd, al = (x - f.x) * f.tx + (z - f.z) * f.tz; return lat > 0 && lat < 17 && al > -30 && al < 14; });
+          crowd.setMask((x, z) => { const lat = ((x - f.x) * f.rx + (z - f.z) * f.rz) * sd, al = (x - f.x) * f.tx + (z - f.z) * f.tz; return lat > 0 && lat < 17 && al > (stype === 'finishrun' ? -110 : -30) && al < 14; });
         } else if (kind === 'corridor') crowd.setMask(corridorMask);
         else crowd.setMask(null);
       }
       if (kind === 'corridor') { sight.near = stype?.startsWith('gag') || stype === 'hillside' || !!director.shot?.angled || !!director.shot?.cam?.hill; /* (cameras standing among the spectators) */ sight.ax = camera.position.x; sight.az = camera.position.z; sight.bx = director.cam.look.x; sight.bz = director.cam.look.z; }
       if (b < 0) { for (const id of ids) runners[id].update(ddt, {}); }
-      else if (replay) { const u = Math.min(1, replay.t / REPLAY_S); curSlow = Math.max(0.2, (replay.b1 - replay.b0) / REPLAY_S * 1.7 * Math.pow(1 - u, 0.7)); applyRace(replayB(), ddt); }
+      else if (replay) { const u = Math.min(1, replay.t / REPLAY_S); curSlow = Math.max(0.12, (replay.b1 - replay.b0) / REPLAY_S * 1.25 * Math.pow(1 - u, 0.25)); applyRace(replayB(), ddt); }
       else applyRace(b, freeze > 0 ? 0 : ddt);
       const shotType = director.shot?.type;
       updateSun(director.cam.look, WIDE_SHOTS.has(shotType) ? 160 : 70);
@@ -833,10 +853,16 @@ export function createRaceView(container, opts = {}) {
     { const shotNow = mode === 'race' && b > 3 ? director?.shot : null, cut = shotNow !== gapShot; gapShot = shotNow;
       hs.gap = gapLine.update(hudDt, { st: mode === 'race' ? st : null, shot: shotNow, cut, quiet: !!replay || freeze > 0 || marketT != null || !sim || b > sim.firstFinishB || gagNear(b),
         at: (id) => ({ x: runners[id].root.position.x, z: runners[id].root.position.z, m: st.byId[id].m }), gapS: (f, r) => st.raceS - timeAtDistance(sim.R.find((x) => x.id === f).progress, st.byId[r].m) }); }
-    hud.root.classList.toggle('mr-mkt', marketT != null); // (the market has its own table)
+    hud.root.classList.toggle('mr-gag', mode === 'race' && b > 0 && !!hij.activeAt(b)); hud.root.classList.toggle('mr-mkt', marketT != null); // (the market has its own table)
     hud.update(hudDt, hs);
     hudDt = 0;
     post.render(scene, camera, setLens(), wall);
+    if (mode === 'race' && over.children.some((o) => o.visible)) {
+      for (const o of over.children) if (o.visible && o.userData.txt) {
+        const kk = o.scale.y / o.userData.base, d = Math.max(1, burstP.copy(o.position).sub(camera.position).dot(camera.getWorldDirection(burstD))), H = 2 * d * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2), hh = H * 0.27, ww = hh * o.userData.aspect;
+        burstP.copy(o.position).project(camera); const mx = 0.97 - ww / (H * camera.aspect), my = 0.97 - hh / H;
+        burstP.set(THREE.MathUtils.clamp(burstP.x, -mx, mx), THREE.MathUtils.clamp(burstP.y, -0.3, Math.min(my, 0.62)), burstP.z).unproject(camera); o.position.copy(burstP); o.scale.set(ww * kk, hh * kk, 1);
+      } renderer.setRenderTarget(null); renderer.autoClear = false; renderer.render(over, camera); renderer.autoClear = true; } // comic bursts, over the lens
   }
   // Real elapsed wall time drives the clock (no slow motion on slow GPUs). It is sub-stepped in <=0.1 s chunks so no
   // event is skipped; a long gap (background tab) catches up at most MAX_CATCHUP s per frame.
@@ -895,7 +921,7 @@ export function createRaceView(container, opts = {}) {
     step(dt, render = true) { frame(dt, !render); },
     hij,
     get mode() { return mode; },
-    visual, get b() { return b; }, get shots() { return shots; }, get sim() { return sim; }, C, get director() { return director; }, renderer, post, scene, camera, info: () => renderer.info, fps: () => frameStats.fps, quality: () => qualityLevel,
+    runners, headOf: (id) => runners[id].root.getObjectByName("head"), visual, get b() { return b; }, get shots() { return shots; }, get sim() { return sim; }, C, get director() { return director; }, renderer, post, scene, camera, info: () => renderer.info, fps: () => frameStats.fps, quality: () => qualityLevel,
   };
 
   return {

@@ -18,7 +18,7 @@ import { highlightClock, gagExtent, gagTiming } from './highlights.mjs';
 
 const HILLS = [[1720, 1960], [4220, 4460]];
 const onHill = (m) => HILLS.some(([a, b]) => m >= a - 20 && m <= b + 20);
-export const RULES = { slow: 1.04, surge: 0.96, max: 6, maxDurationS: 182 };
+export const RULES = { slow: 1.04, surge: 0.96, max: 5, maxDurationS: 182 };
 
 // kind: { cause: 'slow'|'surge'|'pass'|'hill'|'flavourSlow'|'flavourSurge', fact?, caption, warn (threat, shown in the uh-oh chip), angles, line }
 export const HIJINK_KINDS = {
@@ -174,7 +174,7 @@ export function planHijinks({ racePlan, runners = [], facts = {}, backedBy = {},
     Object.assign(c, gagExtent(c.beat, c.finale));
   }
   // ---- choose: best first, spread out, one of each kind, nothing overlapping (telegraph to until), >= gapB apart ----
-  const out = [];
+  const out = [], GAP = 42; // race seconds between two gags: with highlights.mjs keeping some racing on either side, a good eight seconds of plain running on screen
   // what the viewer will actually see between the warning and the end: a place change must be real, and a "nothing
   // happened" must be real too (that is what makes the phones' UH OH question a proper question)
   const seenChange = (c) => rankAt(PR, c.until).indexOf(c.who) - rankAt(PR, Math.max(1, c.tel)).indexOf(c.who);
@@ -189,12 +189,13 @@ export function planHijinks({ racePlan, runners = [], facts = {}, backedBy = {},
     let best = null, bestS = -1e9;
     for (const c of pool) {
       if (out.some((o) => o.kind === c.kind)) continue;
-      if (out.some((o) => c.tel < o.until + 16 && c.until > o.tel - 16)) continue; // (room for a cut, or a breath, between two gags)
-      if (out.filter((o) => o.who === c.who).length >= 3) continue;
-      const near = out.length ? Math.min(...out.map((o) => Math.abs(B(c.beat) - B(o.beat)))) : 20;
+      if (out.some((o) => c.tel < o.until + GAP && c.until > o.tel - GAP)) continue; // (room for a cut, or a breath, between two gags)
+      if (out.filter((o) => o.who === c.who).length >= 2) continue; // (nobody has more than two)
+      const near = out.length ? Math.min(...out.map((o) => Math.abs(c.beat - o.beat))) : 200;
+      const again = c.other && out.some((o) => o.other && [o.who, o.other].includes(c.who) && [o.who, o.other].includes(c.other)); // the same two again
       const nones = out.filter((o) => o.type === 'none').length;
       const want = out.length >= 1 && nones < (out.length + 1) * noneShare; // keep some "he got away with it"
-      const sc = c.score + 2 * Math.min(1, near / 18) + (want ? (c.type === 'none' ? 8 : 0) : (c.type === 'none' && nones >= (out.length + 1) * noneShare ? -5 : 0));
+      const sc = c.score + 3.5 * Math.min(1, near / 200) - (again ? 2.5 : 0) + (want ? (c.type === 'none' ? 8 : 0) : (c.type === 'none' && nones >= (out.length + 1) * noneShare ? -5 : 0));
       if (sc > bestS) { bestS = sc; best = c; }
     }
     if (!best) break;

@@ -4,7 +4,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { toon, mesh } from './toon.js';
 import { textTexture, outlinedText, roundRect, mulberry } from './world.js';
 
-export function buildPodium(scene, C, world, runners, order, { camera, offsetX = 3.2 }) {
+export function buildPodium(scene, C, world, runners, order, { camera, offsetX = 3.2, guest = null }) {
   const group = new THREE.Group(); scene.add(group);
   const disposables = [];
   const fin = C.sample(C.finishM + 28);
@@ -54,6 +54,8 @@ export function buildPodium(scene, C, world, runners, order, { camera, offsetX =
     rr.set(...pose); rr.setPop(null);
   }
 
+  if (guest) { group.add(guest.root); guest.root.position.set(-4.3, 0, 1.7); guest.root.rotation.y = 0.35; } // (an old friend)
+
   // confetti
   const R = mulberry(3); const N = 420;
   const conf = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.16, 0.26), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), N);
@@ -64,7 +66,7 @@ export function buildPodium(scene, C, world, runners, order, { camera, offsetX =
   const d = new THREE.Object3D();
   let t = 0;
   function update(dt, wall) {
-    t += dt;
+    t += dt; guest?.update(t);
     for (let i = 0; i < N; i++) {
       const p = P[i]; p.y -= p.vy * dt; if (p.y < 0) p.y += 12;
       d.position.set(p.x + Math.sin(t * 1.3 + p.ph) * 0.5, p.y, p.z + Math.cos(t + p.ph) * 0.4);
@@ -81,6 +83,6 @@ export function buildPodium(scene, C, world, runners, order, { camera, offsetX =
     camera.lookAt(lk);
     if (camera.fov !== 42) { camera.fov = 42; camera.updateProjectionMatrix(); }
   }
-  function dispose() { group.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); conf.material.dispose(); for (const x of disposables) x.dispose?.(); scene.remove(group); }
+  function dispose() { guest?.dispose(); group.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); conf.material.dispose(); for (const x of disposables) x.dispose?.(); scene.remove(group); }
   return { update, dispose, center };
 }

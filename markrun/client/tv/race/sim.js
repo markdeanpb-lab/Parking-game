@@ -25,6 +25,7 @@ export function createSim(plan, C, publicRunners) {
   const firstFinishB = byId[finishOrder[0]].finishB;
   const lastFinishB = byId[finishOrder.at(-1)].finishB;
   const photoFinish = n > 1 && times[1] - times[0] <= 1.5;
+  const duel = finishOrder.slice(0, 2).sort((a, b) => byId[b].base - byId[a].base); // (by lane, never by result)
   // the highlights edit: the race clock jumps over quiet stretches at these broadcast moments (the TV cuts there)
   const jumps = (tm.cuts || []).map((c) => ({ b: c.b, end: raceToBroadcast(tm, c.t1) }));
   // `to`, but never across a jump from `from`
@@ -61,6 +62,8 @@ export function createSim(plan, C, publicRunners) {
           lat += Math.sign(r.base - o.base || (r.seed - o.seed)) * k;
         }
       }
+      // a photo finish: the two of them have a lane each down the straight, so neither hides the other
+      if (photoFinish && (r.id === duel[0] || r.id === duel[1])) lat += ((r.id === duel[0] ? 1.35 : -1.35) - lat) * smooth(4925, 4972, s.m);
       let post = 0;
       if (s.finished) {
         const sf = b - r.finishB;

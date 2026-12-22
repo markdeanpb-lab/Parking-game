@@ -63,14 +63,14 @@ export function bubbleTexture(bag, text, { bg = '#ffffff', fg = '#1a1420', w = 5
     g.clearRect(0, 0, w, h);
     g.fillStyle = bg; g.strokeStyle = '#1a1420'; g.lineWidth = 14;
     if (burst) {
-      g.beginPath(); const n = 14;
-      for (let i = 0; i <= n * 2; i++) { const a = (i / (n * 2)) * Math.PI * 2; const r = i % 2 ? 0.36 : 0.48; g.lineTo(w / 2 + Math.cos(a) * w * r, h / 2 + Math.sin(a) * h * r * 0.95); }
+      g.beginPath(); const n = w > 700 ? 18 : 14;
+      for (let i = 0; i <= n * 2; i++) { const a = (i / (n * 2)) * Math.PI * 2; const r = i % 2 ? 0.385 : 0.485; g.lineTo(w / 2 + Math.cos(a) * w * r, h / 2 + Math.sin(a) * h * r * 0.95); }
       g.closePath(); g.fill(); g.stroke();
     } else {
       roundRect(g, 14, 14, w - 28, h - (tail ? 60 : 28), 60); g.fill(); g.stroke();
       if (tail) { g.beginPath(); g.moveTo(w * 0.42, h - 50); g.lineTo(w * 0.38, h - 8); g.lineTo(w * 0.56, h - 50); g.closePath(); g.fill(); g.stroke(); g.fillRect(w * 0.42, h - 62, w * 0.14, 14); }
     }
-    outlinedText(g, text, w / 2, (tail && !burst ? h - 50 : h) / 2 + 6, Math.min(size, (w * 1.55) / Math.max(4, text.length)), fg, fg === '#ffffff' ? '#1a1420' : '#ffffff', 0.0001);
+    outlinedText(g, text, w / 2, (tail && !burst ? h - 50 : h) / 2 + 6, burst ? Math.min(size, (w * 0.66) / Math.max(1, text.length * 0.56)) : Math.min(size, (w * 1.55) / Math.max(4, text.length)), fg, fg === '#ffffff' ? '#1a1420' : '#ffffff', 0.0001);
   });
 }
 export function sprite(bag, tex, scale = 1, aspect = 2) {

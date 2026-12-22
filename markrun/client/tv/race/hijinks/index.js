@@ -110,8 +110,8 @@ export function createHijinks(ctx) {
     }
     const ck = cap ? cap.key : '';
     if (ck !== chipKey) { chipKey = ck; if (cap) { chip.innerHTML = cap.html; chip.className = `mrh-chip on ${cap.cls}`; } else chip.className = 'mrh-chip'; }
-    const wk = wn ? wn.id : '';
-    if (wk !== warnKey) { warnKey = wk; if (wn) { warn.innerHTML = `<i>!</i><span></span>`; warn.lastChild.textContent = wn.warn || wn.caption; warn.className = `mrh-warn on${/'s pick/.test(wn.warn || '') ? ' backed' : ''}`; } else warn.className = 'mrh-warn'; }
+    const wk = wn ? wn.id + (b < tel(wn) + 1.3 ? '?' : '') : ''; // (his name first; what it is only once you can see it)
+    if (wk !== warnKey) { warnKey = wk; if (wn) { warn.innerHTML = `<i>!</i><span></span>`; warn.lastChild.textContent = b < tel(wn) + 1.3 ? `UH OH, ${String(wn.name || '').toUpperCase()}…` : wn.warn || wn.caption; warn.className = `mrh-warn on${/'s pick/.test(wn.warn || '') ? ' backed' : ''}`; } else warn.className = 'mrh-warn'; }
   }
   function seek(b) {
     sync(); clearAll(); said.clear();
@@ -123,7 +123,7 @@ export function createHijinks(ctx) {
   function K() {
     const sim = ctx.getSim();
     return {
-      THREE, sim, ids: Object.keys(ctx.runners), pub: (id) => ctx.pubById[id], C: ctx.C, scene: ctx.scene, camera: ctx.camera, world: ctx.world,
+      THREE, sim, ids: Object.keys(ctx.runners), pub: (id) => ctx.pubById[id], C: ctx.C, scene: ctx.scene, over: ctx.over, camera: ctx.camera, world: ctx.world,
       runner: (id) => ctx.runners[id], rig: (id) => rigFor(ctx.runners[id]),
       // the side of the action the gag's cameras are on (+1 = to the runners' right), and a runner's own shirt
       sideOf: (h) => (ctx.getShots?.() || []).find((x) => x.key === `hj:${h.id}`)?.side || 1,
@@ -142,6 +142,10 @@ export function createHijinks(ctx) {
     slowAt(b) { sync(); let k = 1; for (const h of list) { const q = boardOf(h)?.slow, u = b - h.atBroadcastS; if (q && u > q[0] - 0.15 && u < q[1] + 0.25) k = Math.min(k, 1 - (1 - q[2]) * smooth(q[0] - 0.15, q[0], u) * (1 - smooth(q[1], q[1] + 0.25, u))); } return k; },
     shakeAt(b) { sync(); let k = 0; for (const h of list) { const bd = boardOf(h), u = b - h.atBroadcastS; if (!bd) continue; if (bd.shake && u > bd.shake[0] && u < bd.shake[1]) k = Math.max(k, bd.shake[2] * 0.35 * env(u, bd.shake[0], bd.shake[1], 0.3)); const t = u - bd.hit; if (t > 0 && t < 0.5) k = Math.max(k, 0.03 * Math.exp(-7 * t)); } return k; },
     flashAt(b) { sync(); let k = 0; for (const h of list) { const f = boardOf(h)?.flash, t = f ? b - h.atBroadcastS - f[0] : -1; if (t >= 0 && t < f[1]) k = Math.max(k, 0.75 * (1 - t / f[1])); } return k; },
+    // the moments of impact between two clock times: the picture holds for a few frames on each
+    hitIn(b0, b1) { sync(); for (const h of list) { const bd = boardOf(h); for (const u of bd?.hits || (bd ? [bd.hit] : [])) { const t = h.atBroadcastS + u + 0.03; if (t > b0 && t <= b1) return t; } } return null; },
+    // how far above his head a runner's name should ride (clear of a cloud, a loop of rope, a parachute...)
+    tagUp(b, id) { sync(); for (const h of list) { const q = boardOf(h)?.tag, u = b - h.atBroadcastS; if (q && h.who === id && u > -3 && u >= q[0] && u < q[1]) return q[2]; } return 0; },
     crowdAt(b) { sync(); let k = 0; for (const h of list) { const q = boardOf(h)?.crowd, u = b - h.atBroadcastS; if (q && u > q[0] && u < q[1]) k = Math.max(k, env(u, q[0], q[1], 0.3)); } return k; },
     focus(b) { sync(); const h = list.find((x) => b >= tel(x) && b < x.untilBroadcastS); return h ? { ids: [h.who, h.other].filter(Boolean), r: 3.4 } : null; },
     activeAt(b) { sync(); return list.find((h) => b >= tel(h) && b < h.untilBroadcastS) || null; },

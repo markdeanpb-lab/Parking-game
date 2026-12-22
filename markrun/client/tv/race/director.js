@@ -68,7 +68,9 @@ export function buildShotList({ plan, sim, backedIds = [], C, world, funfair, hi
 
   out.push({ type: 'heli', a: -8.5, b: -3.2, hard: true, reason: 'opening flyover' });
   out.push({ type: 'startgo', a: -3.2, b: 0.25, hard: true, reason: 'on your marks' });
-  out.push({ type: 'headon', a: 0.25, b: gunEnd, hard: true, ids: null, start: true, key: 'start', kind: 'pack', reason: 'the gun: the whole field coming at us' });
+  const launch = Math.min(3.6, gunEnd - 3.5);
+  out.push({ type: 'side', a: 0.25, b: launch, hard: true, ids: null, launch: true, key: 'launch', kind: 'pack', reason: 'the gun, side-on: five men and one good idea' });
+  out.push({ type: 'headon', a: launch, b: gunEnd, hard: true, ids: null, start: true, key: 'start', kind: 'pack', reason: 'the gun: the whole field coming at us' });
 
   // ---- what is worth looking at, at time t (A: subject hierarchy, lower prio = more important) ----
   // overtakes known in advance: lead changes and passes involving a backed runner (a back-and-forth inside 6 s counts once)
@@ -176,7 +178,7 @@ export function buildShotList({ plan, sim, backedIds = [], C, world, funfair, hi
   for (let g = 120; g < 2540; g += 10) {
     if (FIXED_DEF.some((f) => g >= f.cover[0] && g <= f.cover[1])) continue;
     let e = g; while (e < 2540 && !FIXED_DEF.some((f) => e >= f.cover[0] && e <= f.cover[1]) && e - g < 380) e += 10;
-    if (e - g >= 100) FIXED_DEF.push({ name: `track${Math.round(e / 100)}`, m: e + 18, cover: [Math.min(g - 10, e - 420), e], off: 8, h: 4.5, look: `trackside at ${(e / 1000).toFixed(1)} km` });
+    if (e - g >= 100) FIXED_DEF.push({ name: `track${Math.round(e / 100)}`, m: e + 18, cover: [Math.min(g - 10, e - 420), e], off: 8, h: 6.2, look: `trackside at ${(e / 1000).toFixed(1)} km` });
     g = e;
   }
   const FIXED = FIXED_DEF.map((f) => {
@@ -195,6 +197,7 @@ export function buildShotList({ plan, sim, backedIds = [], C, world, funfair, hi
     return { ...f, x: best.x, z: best.z, y: C.heightAt(best.x, best.z) + f.h };
   });
   // a set camera that has `ids` in its stretch from t for at least `need` s: [cam, until] (else null)
+  const usedCams = {};
   function fixedFor(ids, t, need = 3.5, hillOnly = false, lap = null, only = null) {
     const front = (st) => { const l = (ids || []).map((id) => st.byId[id]).filter((r) => r && !r.finished && !(r.div > 0.05)); return l.length ? l.reduce((a, r) => (r.m > a.m ? r : a)) : null; };
     let best = null;
@@ -206,7 +209,8 @@ export function buildShotList({ plan, sim, backedIds = [], C, world, funfair, hi
       // ... and within its useful range (a runner >= ~12% of the frame at the camera's tightest zoom; the Hill cameras keep
       // some slope in shot, so they reach less far)
       const range = f.hill ? 80 : 320;
-      let u = t; for (; u < t + 14; u += 0.25) { const r = front(S(u)); if (!r) break; const g = C.geoOf(r.m); if (g > f.cover[1] || g < f.cover[0] - 30 || Math.hypot(r.x - f.x, r.z - f.z) > range) break; }
+      let u = t; for (; u < t + 14; u += 0.25) { const r = front(S(u)); if (!r) break; const g = C.geoOf(r.m); if (g > f.cover[1] || g < f.cover[0] - 30 || Math.hypot(r.x - f.x, r.z - f.z) > range) break; const su = S(u + 0.25); if (su.order.some((id) => Math.hypot(su.byId[id].x - f.x, su.byId[id].z - f.z) < 3.6)) break; } // (gone before anybody runs into the lens)
+      if (!f.hill && usedCams[f.name]) continue; // (each seat once a race)
       if (u - t >= need && (!best || u - t > best[1] - t)) best = [f, Math.min(u, t + 10)];
     }
     return best;
@@ -244,7 +248,8 @@ export function buildShotList({ plan, sim, backedIds = [], C, world, funfair, hi
       const fx = c.kind === 'hill' ? fixedFor(c.ids, c.t ?? 0, 2.8, true, c.lap) : c.kind === 'hijink' && onHill ? (fixedFor(c.ids, c.t ?? 0, 2.8, true, S(c.t ?? 0).leader.m > 2500 ? 1 : 0) || fixedFor(c.ids, c.t ?? 0, 2.8, true)) : fixedFor(c.ids, c.t ?? 0, c.kind === 'hijink' ? 3 : 3.5);
       if (fx) { list = c.kind === 'hill' || (c.kind === 'hijink' && fx[0].hill) ? ['fixed', ...list] : [...list, 'fixed']; c._fixed = fx; }
       if (c.kind === 'hijink' && onHill) list = [...list.filter((x) => x === 'fixed'), 'hillside', ...list.filter((x) => x !== 'fixed')]; // else low side-on: the slope reads
-      if (c.kind !== 'hill' && c.kind !== 'hijink') list = [...list, 'drone'];
+      if (onHill && c.kind !== 'hill' && c.kind !== 'hijink') list = ['hillside', 'hilltop', 'hill', ...(fx ? ['fixed'] : [])]; // (nothing flattens a hill like looking down on it)
+      else if (c.kind !== 'hill' && c.kind !== 'hijink') list = [...list, 'drone'];
     }
     // the Hill not yet shown on this lap and these runners are on it: whatever the story, the Hill's set camera has it
     {
@@ -311,7 +316,7 @@ export function buildShotList({ plan, sim, backedIds = [], C, world, funfair, hi
     const glide = same && !extra.hard && !(FRONT.has(pt) && REAR.has(type)) && !(REAR.has(pt) && FRONT.has(type)) && extra.type !== 'cutaway';
     const { hard: _h, ...rest } = extra;
     const shot = { type, a, b: a + 4, ids: c.ids, key: c.key, kind: c.kind, prio: c.prio, phase: c.phase, hjPhase: c.hjPhase, lap: c.lap, reason: why, fair: c.kind === 'fair', ...(c.lookAhead ? { lookAhead: c.lookAhead } : {}), ...rest, hard: !glide };
-    if (type === 'fixed' && cc._fixed) { shot.cam = cc._fixed[0]; shot.until = cc._fixed[1]; shot.reason += ` [set cam: ${shot.cam.look}]`; shot.hard = true; if (shot.cam.hill) hillDone[S(a).byId[c.ids?.[0]]?.m > 2500 ? 1 : 0] = true; }
+    if (type === 'fixed' && cc._fixed) { usedCams[cc._fixed[0].name] = true; shot.cam = cc._fixed[0]; shot.until = cc._fixed[1]; shot.reason += ` [set cam: ${shot.cam.look}]`; shot.hard = true; if (shot.cam.hill) hillDone[S(a).byId[c.ids?.[0]]?.m > 2500 ? 1 : 0] = true; }
     if (c.kind === 'establish') { estDone[c.lap] = true; shot.until = a + 3; shot.hard = true; }
     out.push(shot); cur = shot; prevT = type;
     for (const id of c.ids || []) lastSeen[id] = a;
@@ -337,11 +342,20 @@ export function buildShotList({ plan, sim, backedIds = [], C, world, funfair, hi
       const sa = i ? at + q.a : a, sb = i === bd.shots.length - 1 ? b : at + q.b; if (sb - sa < 0.2) continue;
       const s = { type: q.set != null ? 'gagset' : 'gagrig', a: sa, b: sb, u0: at + q.a, u1: at + q.b, q, h, ids: q.on === 'other' && h.other ? [h.other] : q.on === 'pair' ? ids : [h.who], who: h.who, key: `hj:${h.id}`, kind: 'hijink', prio: 1, hard: true, reason: `hijink: ${h.kind} (${h.who}) shot ${i + 1}` };
       if (side == null) side = boardSide(h, bd); s.side = side;
-      // somebody else about to run straight through a standing camera: go with a moving one instead
-      if (q.set != null) { const st1 = S(at + q.set).byId[h.who], cx = st1.x + st1.tx * q.al - st1.tz * q.ac * side, cz = st1.z + st1.tz * q.al + st1.tx * q.ac * side; let bad = false;
-        for (let t = sa; t <= sb; t += 0.1) for (const id in S(t).byId) { if (id === h.who || id === h.other) continue; const o = S(t).byId[id]; if (Math.hypot(o.x - cx, o.z - cz) < 7.5) bad = true; }
-        if (bad && i === 0) { s.type = 'gagrig'; s.q = { a: q.a, b: q.b, on: 'who', from: { az: 30, d: 13, h: 1.2, frac: 0.3, la: 1.6, lu: 1.5 }, to: { az: 38, d: 11, h: 1.2, frac: 0.34, la: 1.6, lu: 1.5 } }; } }
-      out.push(s); famTime.close += sb - sa;
+      // a standing camera: brushed past by the others is good television, run straight through is not. If somebody would
+      // hit it, try the other side of the road, then nearer / further; failing all that, go over his shoulder at the hazard
+      if (q.set != null) {
+        const st1 = S(at + q.set).byId[h.who], me = [h.who, h.other];
+        const clear = (al, ac) => { const p = C.sample(Math.min(5110, st1.m + al * 1.05)), cx = p.x + p.rx * ac * side, cz = p.z + p.rz * ac * side;
+          if (Math.abs(ac) > PATH_W_HALF && ((world.anchors?.clearOf && !world.anchors.clearOf(cx, cz, 0.6)) || world.blocked?.(cx, cz, 0.5) || (world.inPark && !world.inPark(cx, cz)))) return false;
+          if (signsXZ().some((g) => Math.hypot(g[0] - cx, g[1] - cz) < 2)) return false;
+          for (let t = sa; t <= sb; t += 0.05) { const st = S(t); for (const id of st.order) { const o = st.byId[id]; if (Math.hypot(o.x - cx, o.z - cz) < (me.includes(id) ? 1.6 : 2.1)) return false; } }
+          return true; };
+        let pick = null;
+        for (const al of [q.al, 9, 6.5, 12, 5]) for (const ac of [q.ac, -q.ac, q.ac + Math.sign(q.ac || 1) * 1.6, -q.ac - Math.sign(q.ac || 1) * 1.6, 4.6, -4.6]) if (!pick && clear(al, ac)) pick = [al, ac];
+        if (pick) { const z = Math.min(1.35, Math.max(0.7, q.al / pick[0])); s.q = { ...q, al: pick[0], ac: pick[1], fov: q.fov * z, fov1: q.fov1 * z }; } else s.q = { ...q, over: true };
+      }
+      out.push(s); // (gags don't count towards the close-up quota: the racing between them still wants its side-on cameras)
     }
     cur = null; prevT = 'gagrig'; lastSeen[h.who] = b; if (h.other) lastSeen[h.other] = b;
     const m = S((a + b) / 2).byId[h.who]?.m ?? 0, g = C.geoOf(m); if (g > 1650 && g < 1960) hillDone[m > 2500 ? 1 : 0] = true;
@@ -416,9 +430,12 @@ export function buildShotList({ plan, sim, backedIds = [], C, world, funfair, hi
   // the finish: the head-on camera brings them up the straight; a close finish (a dead heat on the clock, or under ~1 s)
   // cuts to the side-on LINE camera for the last ~3 s, so the slow-mo and the photo freeze read who got there first
   const tight = sim.photoFinish || margin < 1;
-  const bLine = tight ? Math.max(bFin + 2.5, firstFin - 3) : null;
-  out.push({ type: 'finishcam', a: bFin, b: tight ? bLine : firstFin + 1.15, hard: true, winner: winnerId, reason: 'the finish: the winner\'s last metres', ids: [winnerId], key: 'finish' });
-  if (tight) out.push({ type: 'linecam', a: bLine, b: firstFin + 1.15, hard: true, winner: winnerId, ids: sim.finishOrder.slice(0, 2), key: 'finish', reason: `close finish (${margin.toFixed(1)} s): side-on on the line` });
+  const bLine = Math.max(bFin + 1.2, firstFin - (tight ? 1.5 : 0.85)), bRun = Math.min(bLine - 1.2, Math.max(bFin + 1.5, leaderAtB(4945)));
+  const duel = sim.finishOrder.slice(0, margin < 1.6 ? 2 : 1);
+  out.push({ type: 'finishcam', a: bFin, b: Math.max(bFin, bRun), hard: true, winner: winnerId, reason: 'the finish: into the home straight', ids: [winnerId], key: 'finish' });
+  if (bRun > bFin) out.push({ type: 'finishrun', a: bRun, b: bLine, hard: true, winner: winnerId, ids: duel, key: 'finish', reason: 'the last fifty metres, low and alongside' });
+  out.push({ type: 'linecam', a: Math.max(bLine, bRun), b: firstFin + 0.3, hard: true, winner: winnerId, ids: sim.finishOrder.slice(0, margin < 1.5 ? 2 : 1), key: 'finish', reason: `the tape, side-on (${margin.toFixed(1)} s in it)` });
+  out.push({ type: 'winface', a: firstFin + 0.3, b: firstFin + 1.15, hard: true, winner: winnerId, ids: [winnerId], key: 'finish', reason: 'the winner\'s face' });
   {
     // after the winner's replay: ~5 s of the place camera on the next finishers, then the gantry camera (high, beyond
     // the line, looking back down the straight) brings the rest home, then the celebrations
@@ -426,6 +443,7 @@ export function buildShotList({ plan, sim, backedIds = [], C, world, funfair, hi
     const gside = world.inPark?.(gq.x + gq.rx * 9, gq.z + gq.rz * 9) === false ? -1 : 1;
     const gantry = { name: 'gantry', x: gq.x + gq.rx * 9 * gside, z: gq.z + gq.rz * 9 * gside, y: (gq.y ?? f.y) + 7, look: 'from the finish gantry, back down the straight' };
     let a = firstFin + 1.15;
+    { const nx = sim.finishOrder.slice(1).map((id) => sim.byId[id].finishB).filter((t) => t > a - 0.2), n1 = nx.length ? Math.min(...nx) : 1e9, e = Math.min(a + 2.6, n1 - 1.6); if (e - a > 1.4) { out.push({ type: 'winface', a, b: e, hard: true, winner: winnerId, ids: [winnerId], key: 'finish', reason: 'the winner takes it in' }); a = e; } }
     const rest = sim.finishOrder.slice(1).filter((id) => sim.byId[id].finishB > a - 0.2); // (a dead-heat runner-up is already over)
     const grps = [];
     for (let i = 0; i < rest.length;) {
@@ -442,6 +460,21 @@ export function buildShotList({ plan, sim, backedIds = [], C, world, funfair, hi
       else if (out.at(-1)?.cam === gantry) { const p = out.at(-1); p.b = e; p.groups = [...p.groups, grp]; p.ids = [...p.ids, ...grp]; p.reason += ` + ${grp.join(' & ')}`; } // one gantry shot pans on to the next
       else out.push({ type: 'fixed', a, b: e, hard: true, cam: gantry, ids: grp, groups: [grp], key: `place:${grp}`, reason: `finishers: ${grp.join(' & ')} [set cam: ${gantry.look}]` });
       a = e;
+    }
+    // a long wait for the last man home: whoever has finished celebrates, whoever hasn't suffers, and the gantry has the end of it
+    for (let i = out.length - 1; i >= 0; i--) {
+      const s = out[i]; if (s.cam !== gantry || s.b - s.a < 8.5) continue;
+      const cutTo = [], next = (t) => s.groups.flat().filter((id) => sim.byId[id].finishB > t + 2).sort((x, y) => sim.byId[x].finishB - sim.byId[y].finishB)[0], done = (t) => sim.finishOrder.filter((id) => sim.byId[id].finishB < t - 1.2);
+      let t = s.a, n = 0;
+      while (t < s.b - 0.05) {
+        const nx = next(t), nf = nx ? sim.byId[nx].finishB : s.b, room = nf - 4 - t;
+        if (!nx || room < 3) { const e = nx ? Math.min(s.b, Math.max(nf + 1.6, t + 2)) : s.b; cutTo.push({ ...s, a: t, b: e }); t = e; continue; } // someone is coming in: the gantry
+        const d = done(t), e = t + Math.min(room, 4.2), k = n++ % 3;
+        if (k === 1 && d.length) { const who = d[(n >> 1) % d.length]; cutTo.push({ type: 'winface', party: true, a: t, b: e, hard: true, ids: [who], winner: who, key: `party:${t}`, reason: `already home: ${who}` }); }
+        else cutTo.push({ type: k === 2 ? 'headon' : 'side', a: t, b: e, hard: true, ids: [nx], key: `late:${t}`, kind: 'solo', reason: `still out there: ${nx}` });
+        t = e;
+      }
+      out.splice(i, 1, ...cutTo);
     }
     if (!grps.length) out.push({ type: 'placecam', a, b: lastFin + 2.5, hard: true, ids: [winnerId], key: 'place', reason: 'the winner over the line' });
   }
@@ -460,7 +493,7 @@ export function buildShotList({ plan, sim, backedIds = [], C, world, funfair, hi
   for (const s of out) {
     s.rate = meanRate(Math.max(0, s.a), Math.max(0.5, s.b));
     s.ids = s.ids || null;
-    if (['heli', 'startgo', 'finishcam', 'linecam', 'placecam', 'celebrate', 'fixed', 'gagrig', 'gagset'].includes(s.type)) continue;
+    if (['heli', 'startgo', 'finishcam', 'linecam', 'finishrun', 'winface', 'placecam', 'celebrate', 'fixed', 'gagrig', 'gagset'].includes(s.type)) continue;
     const ids = s.ids || leadGroupAt(sim, (s.a + s.b) / 2);
     let spread = 0;
     for (let k = 0; k <= 6; k++) { const st = S(s.a + ((s.b - s.a) * k) / 6); const ms = ids.map((id) => st.byId[id]).filter((r) => r && !r.finished).map((r) => r.m); if (ms.length) spread = Math.max(spread, Math.max(...ms) - Math.min(...ms)); }
@@ -509,7 +542,7 @@ export function buildShotList({ plan, sim, backedIds = [], C, world, funfair, hi
       // subjects >= ~28-30% of the frame height (the nearest bigger)
       case 'hillside': {
         // low and side-on, on the downhill side: the climb runs diagonally across the frame against the sky
-        s.dist = 11; s.fov = THREE.MathUtils.clamp(Math.max(fovFor(s.dist, 0.42), deg(2 * Math.atan((spread + 6) / (2 * ASPECT * s.dist)))), 10, 44);
+        s.dist = 11; s.fov = THREE.MathUtils.clamp(Math.max(fovFor(s.dist, 0.36), deg(2 * Math.atan((spread + 6) / (2 * ASPECT * s.dist)))), 10, 44);
         const st = S((s.a + s.b) / 2), me = ids.map((id) => st.byId[id]).find(Boolean);
         if (me) { const hs = (sg) => C.heightAt(me.x - me.tz * sg * 13, me.z + me.tx * sg * 13) + (world.inPark?.(me.x - me.tz * sg * 13, me.z + me.tx * sg * 13) === false ? 50 : 0) + (world.blocked?.(me.x - me.tz * sg * 13, me.z + me.tx * sg * 13, 1) ? 50 : 0); s.side = hs(1) <= hs(-1) ? 1 : -1; }
         break;
@@ -538,7 +571,7 @@ export function buildShotList({ plan, sim, backedIds = [], C, world, funfair, hi
       default: break;
     }
     // no camera standing in (or looking across) the lake / a closed feature: the water plane would swallow their legs
-    if (['high3q', 'side', 'hilltop', 'breakaway', 'chase', 'shoulder', 'hill'].includes(s.type) && !s.fair) {
+    if (['high3q', 'side', 'hilltop', 'breakaway', 'chase', 'shoulder', 'hill', 'pack'].includes(s.type) && !s.fair) {
       const wc = (sg) => wetCost(s, ids, sg); const c0 = wc(s.side), c1 = wc(-s.side);
       if (c1 < c0) s.side = -s.side;
     }
@@ -594,6 +627,7 @@ export function buildShotList({ plan, sim, backedIds = [], C, world, funfair, hi
       else if (['chase', 'shoulder', 'hill'].includes(s.type)) { const rear = Math.min(...l.map((r) => r.m)); const q = C.sample(Math.max(0, rear - (s.dist || 13))); const lat = s.type === 'shoulder' ? 1.1 : s.type === 'hill' ? 2.2 : 3.4; px = q.x + q.rx * lat * sg; pz = q.z + q.rz * lat * sg; }
       else { const q = C.sample(Math.min(5110, front + (s.dist || 12))); const lat = s.type === 'high3q' ? 7 : s.type === 'breakaway' ? 3 : 2.4; px = q.x + q.rx * lat * sg; pz = q.z + q.rz * lat * sg; }
       if (world.inPark && !world.inPark(px, pz)) c += 2;
+      if (world.anchors?.clearOf && !world.anchors.clearOf(px, pz, 1.4)) c += 1.5;
       for (let u = 0; u <= 0.85; u += 0.17) if (world.blocked?.(px + (x0 - px) * u, pz + (z0 - pz) * u, 0.4)) c += u === 0 ? 3 : 1;
     }
     return c;
@@ -723,6 +757,7 @@ export function createDirector({ camera, C, sim, world, funfair }) {
     return v;
   }
   // window-averaged heading: smooth through bends, no jitter (never looking across a jump in the race clock)
+  const HEAD_TOP = 2.3; // (metres: the tallest hat)
   function smooth(ids, t, w) {
     const c = center(ids, t);
     const a = center(ids, sim.near(t, t - w * 1.5)), b = center(ids, sim.near(t, t + w * 1.5));
@@ -828,22 +863,34 @@ export function createDirector({ camera, C, sim, world, funfair }) {
         const v = (n, d) => { const x = q.from[n] ?? d; return x + ((q.to[n] ?? x) - x) * k; };
         const { c, h, r } = smooth(s.ids, b, 0.45); const d = v('d', 8), az = THREE.MathUtils.degToRad(v('az', 80));
         pos = c.clone().addScaledVector(h, d * Math.cos(az)).addScaledVector(r, s.side * d * Math.sin(az)); pos.y = c.y + v('h', 1.2);
+        { const ln = q.lane ?? q.from.lane ?? (q.on === 'pair' ? -0.4 : q.on === 'other' ? -1.65 : 0.75), st0 = sim.stateAt(Math.max(0, b)), lt = s.ids.map((id) => st0.byId[id]?.lat ?? 0).reduce((x, y) => x + y, 0) / s.ids.length, kl = sstep(-2.6, -1.8, b - s.h.atBroadcastS) * (s.side * ln - lt); c.addScaledVector(r, kl); pos.addScaledVector(r, kl); } // (a gag puts them in lanes: stage.js)
         look = c.clone().addScaledVector(h, v('la', 0)); look.y = c.y + v('lu', 1.15);
         fov = fovFor(d, v('frac', 0.4));
         if (s.ids.length > 1) { // both of them, however far apart they get
           const st = sim.stateAt(Math.max(0, b)), l = s.ids.map((id) => st.byId[id]).filter(Boolean), sp = l.length > 1 ? Math.hypot(l[0].x - l[1].x, l[0].z - l[1].z) : 0;
-          fov = Math.max(fov, deg(2 * Math.atan((sp * (0.25 + 0.75 * Math.sin(az)) + 3) / (2 * ASPECT * d))));
+          fov = Math.max(fov, deg(2 * Math.atan((sp * (0.25 + 0.75 * Math.sin(az)) + 3.4) / (2 * ASPECT * d))));
         }
-        fov = Math.min(fov, 62); break;
+        fov = Math.min(fov, 62);
+        if (v('lu', 1.15) >= 1.1 && s.ids.length === 1 && q.on !== 'pair') { // (his hat stays inside the picture; a shot of his feet is left alone)
+          const flat = Math.hypot(look.x - pos.x, look.z - pos.z), top = Math.atan2(c.y + HEAD_TOP - pos.y, flat), half = THREE.MathUtils.degToRad(fov) / 2, up = Math.atan2(look.y - pos.y, flat), need = top - half * 0.74;
+          if (need > up) look.y = pos.y + Math.tan(need) * flat;
+        }
+        break;
       }
       case 'gagset': {
         // standing where the trouble is, looking back up the course over it at whoever is about to meet it
         const { q } = s, at = s.h.atBroadcastS, st1 = sim.stateAt(at + q.set).byId[s.who], me = sim.stateAt(Math.max(0, b)).byId[s.who];
         const sm = C.sample(Math.min(mAhead(st1.m, q.al), 5110), undefined, tmpS);
         pos = new THREE.Vector3(sm.x + sm.rx * q.ac * s.side, sm.y + 0.16 + q.h, sm.z + sm.rz * q.ac * s.side);
+        const hq = C.sample(st1.m, undefined, {}), hl = (q.hl ?? 0.75) * s.side; // (where the hazard actually sits across the road)
         const k = sstep(0, 1, (b - s.u0) / Math.max(0.01, s.u1 - s.u0));
-        look = new THREE.Vector3(st1.x, st1.y + q.lu, st1.z).lerp(new THREE.Vector3(me.x, me.y + 1.1, me.z), q.mix);
-        fov = q.fov + (q.fov1 - q.fov) * k; s.noLift = true; break;
+        look = new THREE.Vector3(hq.x + hq.rx * hl, st1.y + q.lu, hq.z + hq.rz * hl).lerp(new THREE.Vector3(me.x, me.y + 1.1, me.z), q.mix);
+        fov = q.fov + (q.fov1 - q.fov) * k; s.noLift = true;
+        if (q.over) { // over his shoulder, looking down the road at it
+          const { c, h, r } = smooth([s.who], b, 0.45); pos = c.clone().addScaledVector(h, -4.6).addScaledVector(r, s.side * 2.5); pos.y = c.y + 2.5;
+          look = new THREE.Vector3(hq.x + hq.rx * hl, st1.y + q.lu * 0.8, hq.z + hq.rz * hl).lerp(new THREE.Vector3(c.x, c.y + 1.4, c.z).addScaledVector(h, 3), 0.3); fov = 36 - 6 * k;
+        }
+        break;
       }
       case 'hillside': {
         // low side-on on the climb: the camera just above the grass, looking slightly up so the slope reads against the sky
@@ -857,6 +904,19 @@ export function createDirector({ camera, C, sim, world, funfair }) {
         pos = c.clone().addScaledVector(h, -34).addScaledVector(r, (s.side || 1) * (20 - 12 * mv)).add(up.clone().multiplyScalar(15 + 6 * mv));
         look = c.clone().addScaledVector(h, 9).add(up.clone().multiplyScalar(1.4)); fov = s.fov; break; // (rising: the park opens up beyond them)
       }
+      case 'finishrun': {
+        // the last fifty metres: low, alongside and a touch ahead, the crowd streaking past behind them
+        const { c, h, r } = smooth(s.ids, b, 0.8), Ls = world.inPark(fin.x + fin.rx * 16, fin.z + fin.rz * 16) ? 1 : -1, st = sim.stateAt(Math.max(0, b));
+        const w0 = st.byId[s.winner], ms = s.ids.map((id) => st.byId[id].m), sp = Math.min(9, Math.max(...ms) - Math.min(...ms)); if (w0) { c.x += (w0.x - c.x) * 0.3; c.z += (w0.z - c.z) * 0.3; }
+        const k = sstep(0, 1, (b - s.a) / Math.max(0.5, s.b - s.a)), d = 7.6 - 0.8 * k;
+        pos = c.clone().addScaledVector(r, Ls * d).addScaledVector(h, 3.4 - 1.6 * k); pos.y = c.y + 0.75;
+        look = c.clone().addScaledVector(h, s.ids.length > 1 ? 0.3 : 0.9); look.y = c.y + 1.4; fov = THREE.MathUtils.clamp(Math.max(fovFor(d, 0.42), deg(2 * Math.atan((sp + 3) / (2 * ASPECT * d)))), 20, 56); s.noLift = true; break;
+      }
+      case 'winface': {
+        // tight on the winner, from in front, low: the finish arch and the crowd behind
+        const x = sim.stateAt(Math.max(0, b)).byId[s.winner], k = sstep(0, 1, (b - s.a) / Math.max(0.4, s.b - s.a)), d = (s.party ? 8.5 : 6.4) - 0.9 * k, h = new THREE.Vector3(x.tx, 0, x.tz), r = new THREE.Vector3(-h.z, 0, h.x), sd = world.inPark(fin.x + fin.rx * 16, fin.z + fin.rz * 16) ? 1 : -1;
+        pos = new THREE.Vector3(x.x, x.y + 1.2, x.z).addScaledVector(h, d).addScaledVector(r, sd * (1.7 - 0.7 * k)); look = new THREE.Vector3(x.x, x.y + 1.75, x.z); fov = fovFor(d, s.party ? 0.48 : 0.55); s.noLift = true; break;
+      }
       case 'linecam': {
         // close finish: low side-on on the line's extension (the photo-finish camera's side), panning with the leading
         // pair as they come in and settling on the line; the photo freeze-frame picks up from here
@@ -864,11 +924,11 @@ export function createDirector({ camera, C, sim, world, funfair }) {
         const Ls = world.inPark(fin.x + fin.rx * 16, fin.z + fin.rz * 16) ? 1 : -1;
         const al = pr.map((x) => (x.x - fin.x) * fin.tx + (x.z - fin.z) * fin.tz);
         const mid = pr.length ? THREE.MathUtils.clamp((Math.max(...al) + Math.min(...al)) / 2, -45, 0.6) : 0;
-        const camD = 12;
-        pos = new THREE.Vector3(fin.x + fin.rx * camD * Ls - fin.tx * 0.6, fin.y + 2.2, fin.z + fin.rz * camD * Ls - fin.tz * 0.6);
-        look = new THREE.Vector3(fin.x + fin.tx * mid, fin.y + 1.3, fin.z + fin.tz * mid);
+        const camD = 9.5;
+        pos = new THREE.Vector3(fin.x + fin.rx * camD * Ls - fin.tx * 0.6, fin.y + (sim.photoFinish ? 3.4 : 1.35), fin.z + fin.rz * camD * Ls - fin.tz * 0.6);
+        look = new THREE.Vector3(fin.x + fin.tx * mid, fin.y + 1.5, fin.z + fin.tz * mid);
         const d = pos.distanceTo(look), spread = pr.length > 1 ? Math.max(...al) - Math.min(...al) : 0;
-        fov = THREE.MathUtils.clamp(Math.max(fovFor(d, 0.33), deg(2 * Math.atan((spread + 4.5) / (2 * ASPECT * d)))), 10, 46);
+        fov = THREE.MathUtils.clamp(Math.max(fovFor(d, 0.38), deg(2 * Math.atan((spread + 4.5) / (2 * ASPECT * d)))), 10, 46);
         s.smoothLook = true; s.smoothFov = true; s.noLift = true; break;
       }
       case 'fixed': {
@@ -967,7 +1027,7 @@ export function createDirector({ camera, C, sim, world, funfair }) {
         const u = k / 20, x = T.pos.x + (T.look.x - T.pos.x) * u, z = T.pos.z + (T.look.z - T.pos.z) * u, y = T.pos.y + (fy - T.pos.y) * u;
         const def = C.heightAt(x, z) + 0.45 - y; if (def > 0) need = Math.max(need, def / (1 - u));
       }
-      need = Math.min(need, 25);
+      need = Math.min(need, s.type === 'gagrig' ? 0.9 : 25); // (a low gag shot stays low)
       if (s._lift == null || cut) s._lift = need;
       s._lift += (need - s._lift) * (dt > 0 ? 1 - Math.exp(-4 * dt) : 0);
       if (s._lift < need * 0.6) s._lift = need * 0.6;
@@ -977,7 +1037,7 @@ export function createDirector({ camera, C, sim, world, funfair }) {
   }
   // the operator: handheld breathing (constant on screen whatever the lens), a little bank into the bends, knocks and jolts
   let opT = 0, bank = 0, lastYaw = null; const eul = new THREE.Euler(0, 0, 0, 'YXZ'), qo = new THREE.Quaternion();
-  const STILL = new Set(['linecam', 'heli', 'startgo', 'celebrate']);
+  const STILL = new Set(['linecam', 'finishrun', 'winface', 'heli', 'startgo', 'celebrate']);
   function operate(s, quat, fov, dt, cut, shake) {
     opT += dt; const f = THREE.MathUtils.degToRad(fov), hand = STILL.has(s.type) ? 0.25 : s.type === 'fixed' || s.type === 'gagset' ? 0.6 : 1;
     eul.setFromQuaternion(quat); const yaw = eul.y; let dy = lastYaw == null || cut ? 0 : yaw - lastYaw; lastYaw = yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));

@@ -133,7 +133,7 @@ export function buildDressing(scene, C, world, park) {
       else { dogs.push({ x: sp.x + fx * 1.6 + fz * 0.8, y: sp.y, z: sp.z + fz * 1.6 - fx * 0.8, ry: yaw + (R() - 0.5) * 0.8, s: 0.8 + R() * 0.6 }); dogCols.push(dc[Math.floor(R() * dc.length)]); }
     }
     const d = new THREE.Object3D();
-    const inst = (geo, mat, list, colsArr) => { const m = new THREE.InstancedMesh(geo, mat, list.length); list.forEach((t, i) => { d.position.set(t.x, t.y, t.z); d.rotation.set(0, t.ry, 0); d.scale.setScalar(t.s); d.updateMatrix(); m.setMatrixAt(i, d.matrix); if (colsArr) m.setColorAt(i, new THREE.Color(colsArr[i])); }); m.castShadow = true; m.receiveShadow = true; m.computeBoundingSphere(); outline(m, 2, undefined, 18); group.add(m); world.registerInstanced(m, list); return m; };
+    const inst = (geo, mat, list, colsArr) => { const m = new THREE.InstancedMesh(geo, mat, list.length); list.forEach((t, i) => { d.position.set(t.x, t.y, t.z); d.rotation.set(0, t.ry, 0); d.scale.setScalar(t.s); d.updateMatrix(); m.setMatrixAt(i, d.matrix); if (colsArr) m.setColorAt(i, new THREE.Color(colsArr[i])); }); m.castShadow = true; m.receiveShadow = true; m.computeBoundingSphere(); outline(m, 2, undefined, 18); list.forEach((t) => { d.position.set(t.x, t.y, t.z); d.rotation.set(0, t.ry, 0); d.scale.setScalar(t.s); d.updateMatrix(); t._m = d.matrix.clone(); }); group.add(m); world.registerInstanced(m, list, 'prop'); return m; };
     const dogMesh = dogs.length ? inst(dogGeo, toon('#ffffff'), dogs, dogCols) : null;
     // instance colour multiplies the vertex colours: white body/hood take the pastel, black wheels stay black
     if (prams.length) inst(pramGeo, toon('#ffffff', { vertexColors: true }), prams, pramCols);

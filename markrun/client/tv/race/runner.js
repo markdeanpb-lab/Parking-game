@@ -26,7 +26,7 @@ function drawFace(g, w, h, skin, face, expr) {
   const cx = w * 0.25, eyeY = h * 0.47, mouthY = h * 0.64, ex = w * 0.058;
   const ink = '#1a1420';
   // cheeks
-  g.fillStyle = 'rgba(255,90,90,0.28)';
+  g.fillStyle = 'rgba(255,70,60,0.2)';
   for (const s of [-1, 1]) { g.beginPath(); g.ellipse(cx + s * ex * 1.75, mouthY - h * 0.03, w * 0.022, h * 0.03, 0, 0, 7); g.fill(); }
   const eye = (x, kind) => {
     if (kind === 'pop') { // eyes on stalks: huge whites, pinprick pupils
@@ -187,7 +187,7 @@ export function createRunner(info, opts = {}) {
   bib.position.set(0, B.torso[1] * 0.45, B.torso[2] / 2 + 0.012); torso.add(bib);
   // head
   const neck = new THREE.Group(); neck.position.y = B.torso[1] + 0.02; torso.add(neck);
-  const head = new THREE.Group(); neck.add(head);
+  const head = new THREE.Group(); head.name = 'head'; neck.add(head);
   const faceCanvas = document.createElement('canvas'); faceCanvas.width = 1024; faceCanvas.height = 512;
   const faceTex = new THREE.CanvasTexture(faceCanvas); faceTex.colorSpace = THREE.SRGBColorSpace; faceTex.anisotropy = 4; disposables.push(faceTex);
   let curExpr = null;
@@ -486,6 +486,11 @@ export function createRunner(info, opts = {}) {
       target.headY = -0.08 * s;
       k = 18;
       expr = p.effort > 0.6 || climb > 0.5 ? 'effort' : p.effort > 0.3 ? 'pant' : 'normal';
+      if (climb > 0.35) { // the Hill hurts: arms everywhere, head rolling, tongue out
+        const q = (climb - 0.35) / 0.65; target.lean += 0.16 * q; target.shLz -= 0.4 * q * (0.6 + 0.4 * s); target.shRz += 0.4 * q * (0.6 - 0.4 * s); target.headY += 0.22 * q * Math.sin(ph * 0.5); target.kneeL += 0.2 * q * Math.max(0, c); target.kneeR += 0.2 * q * Math.max(0, -c); expr = Math.sin(st.phase * 0.23 + (seed % 7)) > 0.1 ? 'effort' : 'pant';
+      }
+      if (p.arms > 0) { const q = p.arms; target.shLz = -0.18 - 2.35 * q; target.shRz = 0.18 + 2.35 * q; target.shLx *= 1 - q; target.shRx *= 1 - q; target.elL = target.elR = -1.5 + 1.25 * q; target.lean -= 0.22 * q; target.headX -= 0.15 * q; expr = 'happy'; } // arms up for the tape
+      if (p.dip > 0) { const q = p.dip; target.lean += 0.62 * q; target.shLx = target.shLx * (1 - q) + 1.1 * q; target.shRx = target.shRx * (1 - q) + 1.1 * q; target.elL = target.elR = -1.5 + 1.2 * q; target.headX = -0.45 * q; expr = 'effort'; } // the dip
       if (walk) { target.headX = 0.35; target.lean = 0.25; expr = 'sad'; }
       if (state === 'distracted') {
         target.headY = (p.lookYaw ?? 0.9); target.headX = -0.15; target.twist += (p.lookYaw ?? 0.9) * 0.3; expr = 'love';
@@ -553,5 +558,5 @@ export function createRunner(info, opts = {}) {
   }
 
   function dispose() { setCostume([]); for (const d of disposables) d.dispose?.(); pop.material.dispose(); }
-  return { id: info.id, info, root, update, set, setPop, setExpr, hold(e) { held = e || null; if (held) setExpr(held); }, setProp, setCostume, dispose, height: topY, hipH, get popping() { return pop.visible; }, get state() { return state; }, get variant() { return variant; } };
+  return { id: info.id, info, root, update, set, setPop, setExpr, hold(e) { held = e || null; if (held) setExpr(held); }, setProp, setCostume, dispose, height: topY, hipH, dims: { hr, T: B.torso }, get popping() { return pop.visible; }, get state() { return state; }, get variant() { return variant; } };
 }

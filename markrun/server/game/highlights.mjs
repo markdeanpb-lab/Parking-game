@@ -44,7 +44,7 @@ export function highlightClock(plan, { gags = plan.hijinks || [], backedIds = []
   const cost = (a, b) => { let c = 0; for (let i = Math.max(0, a); i < Math.min(N, b); i++) c += inv(i); return c; };
   // ---- what we must show ----
   // (halfway is always on air: the halfway market opens there and its prices must match what's on screen)
-  const keep = [[0, 40], [lead(LAP_M) - 6, lead(LAP_M) + 5], [lead(HILL_M[1] - 25), N], ...W.map((x) => [x.tel - 1.2, x.until + 2])];
+  const keep = [[0, 40], [lead(LAP_M) - 5, lead(LAP_M) + 4], [lead(HILL_M[1] - 15), N], ...W.map((x) => [x.tel - 8, x.until + 11.5])];
   const norm = (K) => { const o = []; for (const [a, b] of K.map(([a, b]) => [Math.max(0, Math.floor(a)), Math.min(N, Math.ceil(b))]).sort((x, y) => x[0] - y[0])) { if (o.length && a - o.at(-1)[1] < 14) o.at(-1)[1] = Math.max(o.at(-1)[1], b); else o.push([a, b]); } return o; };
   const total = (K) => norm(K).reduce((s, [a, b]) => s + cost(a, b), 0);
   // ---- what we'd like to show, best first, while there's time ----
