@@ -56,11 +56,13 @@ async function waitPhase(phase, timeout = 120000) {
 }
 
 const browser = await chromium.launch({ headless: !arg('headed'), args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'] });
+// the phones get a browser of their own, as in real life: the TV's 3D (drawn in software here) must not starve them
+const phoneBrowser = await chromium.launch({ headless: !arg('headed') });
 const external = [];
 const errors = [];
 const pages = [];
 async function ctx(opts, label) {
-  const c = await browser.newContext(opts);
+  const c = await (/phone/i.test(label) ? phoneBrowser : browser).newContext(opts);
   await c.route('**/*', (route) => {
     const u = new URL(route.request().url());
     if (['127.0.0.1', 'localhost'].includes(u.hostname) || u.protocol === 'data:' || u.protocol === 'blob:') return route.continue();
@@ -371,7 +373,7 @@ try {
   console.error('--- server output ---\n' + srvOut.slice(-4000));
 } finally {
   live.stop = true;
-  await browser.close();
+  await browser.close(); await phoneBrowser.close();
   stopping = true;
   srv.kill('SIGTERM');
 }

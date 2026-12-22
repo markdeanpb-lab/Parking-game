@@ -767,7 +767,10 @@ export function createRaceView(container, opts = {}) {
     if (disposed) return;
     raf = requestAnimationFrame(loop);
     const real = Math.max(0, (now - last) / 1000); last = now;
-    frameStats.frames++; frameStats.acc += real; if (frameStats.acc > 1) { frameStats.fps = frameStats.frames / frameStats.acc; judgeFps(frameStats.fps); frameStats.frames = 0; frameStats.acc = 0; }
+    // paused behind another screen (the whole of betting): draw nothing, so the computer is free for the voices, and
+    // don't judge the frame rate of a picture nobody can see
+    if (paused && canvas.clientWidth === 0) { frameStats.frames = 0; frameStats.acc = 0; return; }
+    frameStats.frames++; frameStats.drawn = (frameStats.drawn || 0) + 1; frameStats.acc += real; if (frameStats.acc > 1) { frameStats.fps = frameStats.frames / frameStats.acc; judgeFps(frameStats.fps); frameStats.frames = 0; frameStats.acc = 0; }
     advance(Math.min(MAX_CATCHUP, real) * speed);
   }
   function advance(total) {
